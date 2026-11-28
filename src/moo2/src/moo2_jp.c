@@ -206,6 +206,17 @@ static int load_blob(HMODULE self)
 #define VA_WRAP2_CHR 0x13e675u
 #define VA_WRAP2_CTL 0x13e697u
 #define VA_WRAP2_NXT 0x13e6d7u
+#define VA_CTL       0x10455du   /* fmtpara の Process_Command: sub al,17h; cmp al,8; ja 104654 */
+#define VA_CTL_TAB   0x104567u   /* movzx eax,al; jmp cs:[eax*4+10438c] */
+#define VA_CTL_RET   0x104654u   /* mov al,dl; ret */
+#define VA_CTL_FALSE 0x104652u   /* xor dl,dl; mov al,dl; ret */
+#define VA_RECORD_BRK 0x104292u  /* Record_Break_Position(al = 字) */
+#define VA_JUST      0x106016u   /* Justify_Line: cmp dl,3; je 106048 */
+#define VA_JUST_RET0 0x10601bu   /* pop edx; pop ebx; ret（揃えなし） */
+#define VA_JUST_FULL 0x106048u   /* _Justify_Line_Fully を呼ぶ */
+#define VA_JUST_END  0x106050u   /* pop edx; pop ebx; ret */
+#define VA_LINE_P    0x1acf08u   /* 今の行（char_count は +0Ch） */
+#define VA_FIRST_CHAR_P 0x1acefcu /* 行の字の並び（1 字 8 バイト、字は +7） */
 #define VA_SCREEN    0x1bb904u   /* 描く先の画面の位置 */
 #define VA_PITCH     0x184534u   /* 1 行のバイト数 */
 #define VA_COLORS    0x1b3e7cu   /* 字の色の表（字形の値 c の色は [c-1]） */
@@ -378,6 +389,41 @@ static uint32_t __cdecl cb_wrap2(void)
     return 0;
 }
 
+/* 呼び出し 7: 段落の書式（fmtpara）の命令 0x17 以上の振り分け（0x10455d: sub al,17h; cmp al,8）。
+   0x1F はここでは「文脈を抜ける」命令で次の 1 バイトを読み捨てるので、折り返しの印なら
+   Record_Break_Position(0x1F) を呼んで false を返す（そこで折り返せるようにするだけ）*/
+static uint32_t __cdecl cb_ctl(void)
+{
+    uint8_t c = (uint8_t)R_EAX;
+    if (c == ZW) {
+        R_EAX = ZW;
+        R_ESP -= 4;
+        wd(PHYS_SS + R_ESP, L1(VA_CTL_FALSE) - PHYS_CS);   /* 戻り先: xor dl,dl（false を返す） */
+        go_to(VA_RECORD_BRK);
+        return 0;
+    }
+    c = (uint8_t)(c - 0x17);
+    R_EAX = (R_EAX & ~0xffu) | c;
+    go_to(c > 8 ? VA_CTL_RET : VA_CTL_TAB);
+    return 0;
+}
+
+/* 呼び出し 8: 段落の行の揃え（Justify_Line 0x106016: cmp dl,3; je 106048）。両端揃え（3）は空白の無い行だと
+   字の間を広げる（日本語は 1 字 2 バイトなので大きく開く）ので、日本語の字のある行は広げない（左揃えのまま）*/
+static uint32_t __cdecl cb_just(void)
+{
+    uint32_t lp, fc;
+    int n, i;
+    if ((uint8_t)R_EDX != 3) { go_to(VA_JUST_RET0); return 0; }
+    lp = PHYS_DS + rd(L2(VA_LINE_P));
+    fc = PHYS_DS + rd(L2(VA_FIRST_CHAR_P));
+    n = (int16_t)rw(lp + 0xc);
+    for (i = 0; i < n && i < 400; i++)
+        if (IS_LEAD(rb(fc + (uint32_t)i * 8 + 7))) { go_to(VA_JUST_END); return 0; }
+    go_to(VA_JUST_FULL);
+    return 0;
+}
+
 /* ------------------------------------------------------------ プログラムの書き換え */
 static int cbno(int i) { return g_cb_base + i; }
 static void cbop(uint8_t *b, int i) { b[0] = 0xfe; b[1] = 0x38; b[2] = (uint8_t)cbno(i); b[3] = (uint8_t)(cbno(i) >> 8); }
@@ -448,8 +494,10 @@ static uint32_t __cdecl cb_entry(void)
         patch_code(VA_BMP, bmp, 12, 4, 16);
         patch_code(VA_WRAP1, w1, 5, 5, 5);
         patch_code(VA_WRAP2, w2, 5, 6, 5);
+        { static const uint8_t ctl[] = {0x2c, 0x17, 0x3c, 0x08}; patch_code(VA_CTL, ctl, 4, 7, 4); }
+        { static const uint8_t just[] = {0x80, 0xfa, 0x03, 0x74, 0x2d}; patch_code(VA_JUST, just, 5, 8, 5); }
 #ifdef MO_TEST
-        { static const uint8_t chk50[] = {0x68, 0x50, 0x00, 0x00, 0x00, 0xe8}; patch_code(0x1227ecu, chk50, 6, 7, 10); }
+        { static const uint8_t chk50[] = {0x68, 0x50, 0x00, 0x00, 0x00, 0xe8}; patch_code(0x1227ecu, chk50, 6, 9, 10); }
 #endif
     }
     apply_strings();
@@ -467,18 +515,18 @@ static uint32_t __cdecl cb_trace(void)
     trace_ret("blit", rd(PHYS_SS + R_ESP));
     return 0;
 }
-#define NCB 8
+#define NCB 10
 #else
-#define NCB 7
+#define NCB 9
 #endif
 static int install_callbacks(void)
 {
     uint32_t *tab = (uint32_t*)A_CB_HANDLERS;
     int b = g_cb_base, i;
 #ifdef MO_TEST
-    static const void *fn[NCB] = {cb_entry, cb_char, cb_chart, cb_clip, cb_bmp, cb_wrap1, cb_wrap2, cb_trace};
+    static const void *fn[NCB] = {cb_entry, cb_char, cb_chart, cb_clip, cb_bmp, cb_wrap1, cb_wrap2, cb_ctl, cb_just, cb_trace};
 #else
-    static const void *fn[NCB] = {cb_entry, cb_char, cb_chart, cb_clip, cb_bmp, cb_wrap1, cb_wrap2};
+    static const void *fn[NCB] = {cb_entry, cb_char, cb_chart, cb_clip, cb_bmp, cb_wrap1, cb_wrap2, cb_ctl, cb_just};
 #endif
     if (g_cb_installed) return 1;
     for (i = 0; i < NCB; i++)
