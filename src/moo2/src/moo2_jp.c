@@ -284,7 +284,8 @@ static void draw_glyph(int g, int x, int y, uint32_t base, int pitch, int cx0, i
     }
 }
 static int char_w(uint8_t c) { return rb(L2(VA_WIDTHS) + c) + (int16_t)rw(L2(VA_SPACING)); }
-static uint8_t main_color(void) { return rb(L2(VA_COLORS) + 1); }   /* 字形の値 2（字の本体）の色 */
+/* 字の本体の色: 字体 0〜4 は字形の値 2、見出しの大きな字体 5 は色の段が多く、本体は値 5 */
+static uint8_t main_color(void) { return rb(L2(VA_COLORS) + (font_no() == 5 ? 4 : 1)); }
 
 /* 日本語の 1 バイト目・2 バイト目・折り返しの印なら描いて 1 を返す。*nx = 次の x */
 static int jp_char(uint8_t c, int x, int y, int *nx, uint32_t base, int pitch, int cx0, int cy0, int cx1, int cy1)
@@ -587,6 +588,30 @@ static uint8_t *build_file(const uint8_t *x, uint8_t *b, uint32_t n, uint32_t *o
         }
         *outn = n;
         return b;
+    } else if (kind == 2) {
+        /* 文のファイル（1.51 の改造の .CFG）: 位置の順に「元の en バイトを len バイトに置き換える」 */
+        uint32_t total = n, pos = 0, q = 0;
+        const uint8_t *r = p;
+        uint8_t *o;
+        for (i = 0; i < cnt; i++) {
+            uint32_t len = *(const uint32_t*)(r + 8);
+            total = total - *(const uint16_t*)(r + 2) + len;
+            r += 12 + len;
+        }
+        o = (uint8_t*)malloc(total + 1);
+        for (i = 0; i < cnt; i++) {
+            uint16_t ol = *(const uint16_t*)(p + 2);
+            uint32_t off = *(const uint32_t*)(p + 4), len = *(const uint32_t*)(p + 8);
+            if (p[0] != 3 || off < pos || off + ol > n) { free(o); return NULL; }
+            memcpy(o + q, b + pos, off - pos); q += off - pos;
+            memcpy(o + q, p + 12, len); q += len;
+            pos = off + ol;
+            p += 12 + len;
+        }
+        memcpy(o + q, b + pos, n - pos); q += n - pos;
+        free(b);
+        *outn = q;
+        return o;
     } else {
         /* LBX: u16 件数, u16 FEAD, u32 ?, u32 位置[件数+1] */
         uint16_t ne = *(const uint16_t*)b;

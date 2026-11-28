@@ -146,6 +146,9 @@ class Builder:
                     if key in RELOC and 'read_imm' in RELOC[key] and nrs != rs and ('read', key) not in self.moved:
                         self.reps.append((RELOC[key]['read_imm'], rs, nrs)); self.moved[('read', key)] = 1
                     ops.append((2, ent, 0, struct.pack('<HH', cnt, nrs) + bytes(body)))
+                    if path is None:   # Battle at Antares 用: 元の版の日本語の表（文の上書き JSON5 にする）
+                        os.makedirs(os.path.join(ROOT, 'build', 'baa'), exist_ok=True)
+                        open(os.path.join(ROOT, 'build', 'baa', 'table_%s.bin' % key), 'wb').write(bytes(body))
                 else:
                     if len(body) < old: body += bytes(old - len(body))
                     elif len(body) > old: print('%s: entry %d grows %d -> %d' % (key, ent, old, len(body)))
@@ -173,6 +176,19 @@ class Builder:
             off = same[0] if same else self.alloc(len(j) + 1, 4)
             strs.append((off, j + b'\0', sites))
         return strs
+
+    def sect_d(self):
+        """Battle at Antares 用 'D': EXE の文の英文と訳（antares.dll の中の同じ英文を差し替える）
+        u32 件数, {u16 英文の長さ, u16 訳の長さ, 英文, 訳}"""
+        import extract
+        L = le.LE()
+        out = []
+        for va in extract.EXE_IDS:
+            orig = bytes(L.img[1][va - 0x178000:]).split(b'\0')[0]
+            j = self.jp('EX:%x' % va, orig, None)
+            if j is None or not orig: continue
+            out.append(struct.pack('<HH', len(orig), len(j)) + orig + j)
+        return struct.pack('<I', len(out)) + b''.join(out)
 
     def sect_s(self, strs):
         out = struct.pack('<I', len(strs))
@@ -253,6 +269,42 @@ def ext150_ops(d, enc):
     return ops
 
 
+def cfg_tr(by_en):
+    """1.51 の改造の .CFG の名前（tech_name など）の訳 {英文: 訳}（text/cfg150.json が先）"""
+    import cfg150
+    p = os.path.join(ROOT, 'text', 'cfg150.json')
+    fix = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
+    res, miss = {}, set()
+    if not os.path.isdir(G150): return res
+    for q in cfg150.files():
+        for off, s, k in cfg150.items(q):
+            t = fix.get(s) or by_en.get(s)
+            if t: res[s] = untok(t)
+            else: miss.add(s)
+    for s in sorted(miss): print('!! cfg: no translation for %r' % s)
+    return res
+
+
+def cfg_sects(cfgtr, enc):
+    """1.51 の改造の .CFG: \"...\" の中の名前を置き換える（kind 2、op 3: 元の長さ = en）"""
+    import cfg150
+    out = []
+    for q in cfg150.files():
+        its = [(off, s) for off, s, k in cfg150.items(q) if s in cfgtr]
+        if not its: continue
+        d = open(q, 'rb').read()
+        ops = []
+        for off, s in its:
+            b = enc.encode(cfgtr[s], wrap=False)
+            assert 0x22 not in b and 0x0a not in b and 0x0d not in b
+            ops.append((3, len(s.encode('latin1')), off, b))
+        body = os.path.basename(q).encode().ljust(16, bytes(1)) + struct.pack('<4I', 2, len(d), zlib.crc32(d) & 0xffffffff, len(ops))
+        for op, ol, off, b in ops: body += struct.pack('<BBHII', op, 0, ol, off, len(b)) + b
+        out.append(sect('X', body))
+        print('cfg %s: %d names' % (os.path.relpath(q, G150), len(ops)))
+    return out
+
+
 def main():
     test = 'test' in sys.argv[1:]
     src, tr = texts.load()
@@ -262,12 +314,16 @@ def main():
         if x['id'] in tr: by_en.setdefault(x['en'], tr[x['id']])
     tr150 = load150()
     by_en.update(tr150)
-    alltext = [untok(v) for v in list(tr.values()) + list(tr150.values())] + [x[2] for x in load_ext150()]
+    cfgtr = cfg_tr(by_en)
+    alltext = [untok(v) for v in list(tr.values()) + list(tr150.values())] + [x[2] for x in load_ext150()] + list(cfgtr.values())
     if test: alltext.append('日')
     enc = Encoder.make(alltext)
     B = Builder(tr, enc, test, srcen, by_en)
     out = []
     out.append(sect('G', enc.glyph_section()))
+    # 'U' 字の番号 → Unicode（Battle at Antares 用: Godot へ渡す文を日本語に直す）。0 番は「□」
+    uni = [0x25a1] + [ord(c) for c in enc.chars]
+    out.append(sect('U', struct.pack('<I', len(uni)) + struct.pack('<%dH' % len(uni), *uni)))
     fops, fd, hf = font_ops()
     out.append(sect('H', hf))
     out.append(file_sect('FONTS.LBX', 1, fd, fops))
@@ -303,6 +359,7 @@ def main():
     print('1.51 files', n150)
     B.strs = B.exe_strings()
     out.append(sect('S', B.sect_s(B.strs)))
+    out.append(sect('D', B.sect_d()))
     p150 = os.path.join(G150, 'ORION150.EXE')
     if os.path.exists(p150):
         s150 = B.exe_strings(p150)
@@ -314,6 +371,7 @@ def main():
         xops, xd = exe_ops(POOL_BASE + len(B.pool), p150)
         xops += ext150_ops(xd, enc)
         out.append(file_sect('ORION150.EXE', 0, xd, xops))
+    out += cfg_sects(cfgtr, enc)
     blob = b'MO2J' + struct.pack('<I', len(out)) + b''.join(out)
     os.makedirs(os.path.join(ROOT, 'build'), exist_ok=True)
     open(os.path.join(ROOT, 'build', 'patch.bin'), 'wb').write(blob)

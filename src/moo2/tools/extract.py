@@ -71,6 +71,7 @@ def entries_of(spec, ents):
         body = e[arg['start']:]
         ss = body.split(b'\0')
         n = arg['n'] if arg['n'] is not None else len(body.rstrip(b'\0').split(b'\0'))
+        n = min(n, len(ss) - 1)   # 版違い（1.51 の VDC の TECHNAME など）で文が少ないとき
         pos = arg['start']
         for i in range(n):
             out.append((ent, i, pos, None, ss[i]))
