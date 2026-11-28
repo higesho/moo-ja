@@ -5,7 +5,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import lbx, le, xref, texts
 from jpenc import Encoder, ZW
-from extract import SPECS, entries_of, ident, untok, is_text
+from extract import SPECS, entries_of, ident, untok, is_text, tok
 
 GAME = os.path.dirname(ROOT)
 POOL_BASE = 0x5e000          # データ領域（0x178000 から）の中で、広げた所の先頭
@@ -61,16 +61,24 @@ def font_ops():
 
 
 class Builder:
-    def __init__(self, tr, enc, test=False):
+    def __init__(self, tr, enc, test=False, srcen=None, by_en=None):
         self.tr, self.enc, self.test = tr, enc, test
+        self.srcen, self.by_en = srcen or {}, by_en or {}
+        self.dry = False          # True: 大きさを数えるだけ（版違いの LBX をまとめて、移す先の大きさを決める）
+        self.maxneed = {}         # 0 区切りの入れ物ごとの、いちばん大きい文の量・入れ物の大きさ
+        self.maxnrs = {}
+        self.moved = {}           # 移した入れ物など、一度だけ書き換えるもの
         self.too_long = []
         self.reps = []            # (va, old, new)
         self.pool = bytearray()   # データ領域の広げた所（POOL_BASE から）
         self.strs = []            # (off, bytes, sites)
 
     def jp(self, id_, orig, cap):
-        """id の訳 → バイト列（無ければ None）。cap = バイト数の上限（None = なし）"""
-        t = self.tr.get(id_)
+        """id の訳 → バイト列（無ければ None）。cap = バイト数の上限（None = なし）
+        英文が元の版と違うとき（ファンパッチ 1.51 の LBX）は、英文で訳を引く"""
+        en = tok(orig)
+        if self.srcen.get(id_, en) == en: t = self.tr.get(id_)
+        else: t = self.by_en.get(en)
         if t is None:
             if self.test and is_text(orig): t = '日' + orig.decode('latin1')
             else: return None
@@ -88,8 +96,8 @@ class Builder:
         self.pool += bytes(n)
         return off
 
-    def lbx_ops(self, fn, specs):
-        d, t, ents, offs = lbx.read(fn)
+    def lbx_ops(self, fn, specs, path=None):
+        d, t, ents, offs = lbx.read(path or fn)
         ops = []
         for spec in specs:
             key, _, kind, ent, arg, copies, note = spec
@@ -108,24 +116,35 @@ class Builder:
                 if len(head) == 4:
                     cnt, rs = struct.unpack_from('<HH', head)
                     need = len(body.rstrip(b'\0')) + 1
+                    body = body.rstrip(b'\0') + b'\0'
+                    if self.dry:
+                        self.maxneed[key] = max(self.maxneed.get(key, 0), need)
+                        self.maxnrs[key] = max(self.maxnrs.get(key, rs), len(body))
+                        continue
+                    # 版違いの LBX のどれでも入るように、いちばん大きいものに合わせる（書き換えは一度だけ）
+                    need = max(need, self.maxneed.get(key, 0))
                     if key in RELOC and need > RELOC[key]['size']:
-                        r = RELOC[key]
-                        newsize = (need + 0x400 + 15) & ~15
-                        off = self.alloc(newsize)
-                        for a in r['buf_imms']: self.reps.append((a, 0x80000000 | (r['buf'] - 0x178000), 0x80000000 | off))
-                        for a in r['size_imms']: self.reps.append((a, r['size'], newsize))
-                        for a in r['end_imms']: self.reps.append((a, 0x80000000 | (r['buf'] + r['size'] - 0x178000), 0x80000000 | (off + newsize)))
-                        for a, o, nv in r['extra']: self.reps.append((a, o, nv))
-                        print('%s: %d -> %d bytes (moved, buffer %d)' % (key, rs, need, newsize))
+                        if key not in self.moved:
+                            r = RELOC[key]
+                            newsize = (need + 0x400 + 15) & ~15
+                            off = self.alloc(newsize)
+                            for a in r['buf_imms']: self.reps.append((a, 0x80000000 | (r['buf'] - 0x178000), 0x80000000 | off))
+                            for a in r['size_imms']: self.reps.append((a, r['size'], newsize))
+                            for a in r['end_imms']: self.reps.append((a, 0x80000000 | (r['buf'] + r['size'] - 0x178000), 0x80000000 | (off + newsize)))
+                            for a, o, nv in r['extra']: self.reps.append((a, o, nv))
+                            self.moved[key] = (off, newsize)
+                            print('%s: %d -> %d bytes (moved, buffer %d)' % (key, rs, need, newsize))
                     elif need > rs and key in RELOC:
-                        for a, o, nv in RELOC[key]['extra']: self.reps.append((a, o, nv))
-                        print('%s: %d -> %d bytes (fits buffer %d)' % (key, rs, need, RELOC[key]['size']))
+                        if key not in self.moved:
+                            for a, o, nv in RELOC[key]['extra']: self.reps.append((a, o, nv))
+                            self.moved[key] = None
+                            print('%s: %d -> %d bytes (fits buffer %d)' % (key, rs, need, RELOC[key]['size']))
                     elif need > rs:
                         print('!! %s: %d > %d bytes (no room)' % (key, need, rs))
-                    body = body.rstrip(b'\0') + b'\0'
-                    nrs = max(rs, len(body))
+                    nrs = max(rs, len(body), self.maxnrs.get(key, 0))
                     body += bytes(nrs - len(body))
-                    if key in RELOC and 'read_imm' in RELOC[key] and nrs != rs: self.reps.append((RELOC[key]['read_imm'], rs, nrs))
+                    if key in RELOC and 'read_imm' in RELOC[key] and nrs != rs and ('read', key) not in self.moved:
+                        self.reps.append((RELOC[key]['read_imm'], rs, nrs)); self.moved[('read', key)] = 1
                     ops.append((2, ent, 0, struct.pack('<HH', cnt, nrs) + bytes(body)))
                 else:
                     if len(body) < old: body += bytes(old - len(body))
@@ -138,21 +157,26 @@ class Builder:
                     ops.append((0, en, pos, j + bytes(size - len(j))))
         return ops, d
 
-    def exe_strings(self):
+    def exe_strings(self, path=None):
+        """EXE の文（path = ORION150.EXE のときはその中の文と、それを指す所で）→ [(位置, 文, 指す所)]"""
         import extract
-        L = le.LE()
+        L = le.LE(path) if path else le.LE()
+        strs, pool = [], {}
         for va in extract.EXE_IDS:
             orig = bytes(L.img[1][va - 0x178000:]).split(b'\0')[0]
             j = self.jp('EX:%x' % va, orig, None)
             if j is None: continue
-            sites = [s if s < 0x178000 else 0x80000000 | s for s in xref.refs(va)]
+            sites = [L.objs[oi]['base'] + off for oi, off, st, to, tgt in L.fix if off >= 0 and L.objs[to]['base'] + tgt == va]
+            sites = [s if s < 0x178000 else 0x80000000 | s for s in sites]
             if not sites: continue
-            off = self.alloc(len(j) + 1, 4)
-            self.strs.append((off, j + b'\0', sites))
+            same = [o for o, b, s in self.strs if b == j + b'\0']
+            off = same[0] if same else self.alloc(len(j) + 1, 4)
+            strs.append((off, j + b'\0', sites))
+        return strs
 
-    def sect_s(self):
-        out = struct.pack('<I', len(self.strs))
-        for off, b, sites in self.strs:
+    def sect_s(self, strs):
+        out = struct.pack('<I', len(strs))
+        for off, b, sites in strs:
             out += struct.pack('<3I', off, len(b), len(sites)) + b''.join(struct.pack('<I', s) for s in sites)
             out += b + bytes((-len(b)) % 4)
         return out
@@ -161,8 +185,8 @@ class Builder:
         return struct.pack('<I', len(self.reps)) + b''.join(struct.pack('<3I', *r) for r in self.reps)
 
 
-def exe_ops(vs_end):
-    L = le.LE()
+def exe_ops(vs_end, path=None):
+    L = le.LE(path) if path else le.LE()
     d = L.d
     objtab = L.le + struct.unpack_from('<I', d, L.le + 0x40)[0]
     vs = (vs_end + 0xfff) & ~0xfff
@@ -174,13 +198,74 @@ def exe_ops(vs_end):
     return ops, d
 
 
+G150 = os.path.join(ROOT, 'test', 'game150')       # ファンパッチ 1.51 を入れたゲームのコピー（版違いの LBX・ORION150.EXE の元）
+LANGS = ('de', 'fr', 'es', 'it')
+
+
+def load150():
+    """1.51 で変わった英文の訳 {英文: 訳}（text/src150.json + text/out150/*.json + text/fix150.json）"""
+    import glob
+    p = os.path.join(ROOT, 'text', 'src150.json')
+    if not os.path.exists(p): return {}
+    items = json.load(open(p, encoding='utf-8'))
+    out = {}
+    for q in sorted(glob.glob(os.path.join(ROOT, 'text', 'out150', '*.json'))): out.update(json.load(open(q, encoding='utf-8')))
+    res = {}
+    for it in items:
+        t = it.get('ja') if it['kind'] == 'norm' else out.get(it['key'])
+        if t is not None: res[it['en']] = t
+    p = os.path.join(ROOT, 'text', 'fix150.json')
+    if os.path.exists(p): res.update(json.load(open(p, encoding='utf-8')))
+    return res
+
+
+def variants150():
+    """[(ファイル名, 場所)]: 1.51 の 150 フォルダの中の、英語版の版違いの LBX（同じ中身は一度だけ）"""
+    import glob
+    seen, out = set(), []
+    for p in sorted(glob.glob(os.path.join(G150, '150', '**', '*.LBX'), recursive=True)):
+        parts = os.path.relpath(p, G150).replace(os.sep, '/').split('/')
+        if any(x in LANGS for x in parts): continue
+        d = open(p, 'rb').read()
+        k = (os.path.basename(p).upper(), zlib.crc32(d))
+        if k in seen: continue
+        seen.add(k)
+        out.append((k[0], p))
+    return out
+
+
+def load_ext150():
+    p = os.path.join(ROOT, 'text', 'ext150.json')
+    return json.load(open(p, encoding='utf-8')) if os.path.exists(p) else []
+
+
+def ext150_ops(d, enc):
+    """ORION150.EXE の後ろの拡張（1.51 が足したコード）の画面の文を、その場で（同じ長さに収めて）日本語にする"""
+    ops = []
+    for a, en, ja in load_ext150():
+        fo = int(a, 16); eb = en.encode('latin1')
+        assert d[fo:fo + len(eb) + 1] == eb + b'\0', (a, en, d[fo:fo + len(eb) + 1])
+        for wrap in (True, 'sparse', False):
+            b = enc.encode(ja, wrap=wrap)
+            if len(b) <= len(eb): break
+        else: raise SystemExit('ext150: too long %s %r (%d > %d)' % (a, ja, len(b), len(eb)))
+        ops.append((0, 0, fo, b + bytes(len(eb) + 1 - len(b))))
+    return ops
+
+
 def main():
     test = 'test' in sys.argv[1:]
     src, tr = texts.load()
-    alltext = [untok(v) for v in tr.values()]
+    srcen = {x['id']: x['en'] for x in src}
+    by_en = {}
+    for x in src:
+        if x['id'] in tr: by_en.setdefault(x['en'], tr[x['id']])
+    tr150 = load150()
+    by_en.update(tr150)
+    alltext = [untok(v) for v in list(tr.values()) + list(tr150.values())] + [x[2] for x in load_ext150()]
     if test: alltext.append('日')
     enc = Encoder.make(alltext)
-    B = Builder(tr, enc, test)
+    B = Builder(tr, enc, test, srcen, by_en)
     out = []
     out.append(sect('G', enc.glyph_section()))
     fops, fd, hf = font_ops()
@@ -189,8 +274,19 @@ def main():
     byfile = collections.OrderedDict()
     for spec in SPECS: byfile.setdefault(spec[1], []).append(spec)
     import imgjp
+    base_imgs = imgjp.build()
     imgs = collections.OrderedDict()
-    for (fn, ent), b in imgjp.build().items(): imgs.setdefault(fn, []).append((2, ent, 0, b))
+    for (fn, ent), b in base_imgs.items(): imgs.setdefault(fn, []).append((2, ent, 0, b))
+    vars150 = variants150() if os.path.isdir(G150) else []
+    # 文の入れ物の大きさ: 元の LBX と 1.51 の版違いのいちばん大きいものに合わせる
+    B.dry = True
+    for fn, specs in byfile.items(): B.lbx_ops(fn, specs)
+    good150 = []
+    for fn, p in vars150:
+        if fn not in byfile: good150.append((fn, p)); continue
+        try: B.lbx_ops(fn, byfile[fn], p); good150.append((fn, p))
+        except (IndexError, struct.error, AssertionError): print('!! 1.51 %s: text layout differs, skipped' % os.path.relpath(p, G150))
+    B.dry = False; B.too_long = []
     for fn, specs in byfile.items():
         ops, d = B.lbx_ops(fn, specs)
         ops += imgs.pop(fn, [])
@@ -198,11 +294,26 @@ def main():
     for fn, ops in imgs.items():
         out.append(file_sect(fn, 1, lbx.read(fn)[0], ops))
     print('images', sum(len(v) for v in imgs.values()))
-    B.exe_strings()
-    out.append(sect('S', B.sect_s()))
+    n150 = 0
+    for fn, p in good150:
+        ops, d = B.lbx_ops(fn, byfile[fn], p) if fn in byfile else ([], open(p, 'rb').read())
+        if any(f == fn for f, e in base_imgs):
+            ops += [(2, j, 0, b) for j, b in sorted(imgjp.build_variant(fn, p, base_imgs).items())]
+        if ops: out.append(file_sect(fn, 1, d, ops)); n150 += 1
+    print('1.51 files', n150)
+    B.strs = B.exe_strings()
+    out.append(sect('S', B.sect_s(B.strs)))
+    p150 = os.path.join(G150, 'ORION150.EXE')
+    if os.path.exists(p150):
+        s150 = B.exe_strings(p150)
+        out.append(sect('T', B.sect_s(s150)))
     out.append(sect('R', B.sect_r()))
     xops, xd = exe_ops(POOL_BASE + len(B.pool))
     out.append(file_sect('ORION2.EXE', 0, xd, xops))
+    if os.path.exists(p150):
+        xops, xd = exe_ops(POOL_BASE + len(B.pool), p150)
+        xops += ext150_ops(xd, enc)
+        out.append(file_sect('ORION150.EXE', 0, xd, xops))
     blob = b'MO2J' + struct.pack('<I', len(out)) + b''.join(out)
     os.makedirs(os.path.join(ROOT, 'build'), exist_ok=True)
     open(os.path.join(ROOT, 'build', 'patch.bin'), 'wb').write(blob)

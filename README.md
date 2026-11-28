@@ -12,7 +12,7 @@
 | 作品 | 状態 | ダウンロード |
 |---|---|---|
 | マスター・オブ・オリオン（Master of Orion、Steam 版「Master of Orion 1」） | 公開中 | [MOO1_JP.zip](https://github.com/higesho/moo-ja/releases/tag/moo1-v1.0) |
-| マスター・オブ・オリオン2（Master of Orion II: Battle at Antares、Steam 版「Master of Orion 2」） | 公開中 | [MOO2_JP.zip](https://github.com/higesho/moo-ja/releases/tag/moo2-v1.0) |
+| マスター・オブ・オリオン2（Master of Orion II: Battle at Antares、Steam 版「Master of Orion 2」） | 公開中 | [MOO2_JP.zip](https://github.com/higesho/moo-ja/releases/tag/moo2-v1.1) |
 
 入れ方と外し方は、サイトの各作品のページをご覧ください。
 どのパッチも、ゲームのファイルを書き換えません。配布物には原作のプログラムやデータは入っていません。

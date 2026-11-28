@@ -23,8 +23,9 @@
 <p class="tag">Steam 版の「Master of Orion 2」を日本語で遊べるようにする、非公式のファンメイド日本語化パッチです。
 メニューや種族の作成、星図とコロニーの画面、生産、艦隊と艦の設計、指導者、外交とスパイ、技術の研究、銀河のニュースや出来事、右クリックのヘルプまで、ゲームの中の文章を日本語にしています。
 画面の絵に描かれたボタンや見出しも日本語に描き直しています。
-DOSBox のフォルダにファイルをひとつ置くだけで日本語になり、消せば英語に戻ります。</p>
-<p><a class="dl" href="https://github.com/higesho/moo-ja/releases/tag/moo2-v1.0">ダウンロード（GitHub）</a></p>
+DOSBox のフォルダにファイルをひとつ置くだけで日本語になり、消せば英語に戻ります。
+ファンパッチ 1.51 を当てた状態にも対応しています。</p>
+<p><a class="dl" href="https://github.com/higesho/moo-ja/releases/tag/moo2-v1.1">ダウンロード（GitHub）</a></p>
 </section>
 
 <div class="text">
@@ -42,6 +43,7 @@ DOSBox のフォルダにファイルをひとつ置くだけで日本語にな�
   <figure><img src="img/racesel.png" alt="種族を選ぶ画面" loading="lazy"><figcaption>種族の選択</figcaption></figure>
   <figure><img src="img/starmap.png" alt="星図と星系の窓" loading="lazy"><figcaption>星図</figcaption></figure>
   <figure><img src="img/colony.png" alt="コロニーの画面" loading="lazy"><figcaption>コロニー</figcaption></figure>
+  <figure><img src="img/colsum.png" alt="ファンパッチ 1.51 を当てたコロニーの一覧" loading="lazy"><figcaption>コロニーの一覧（1.51）</figcaption></figure>
   <figure><img src="img/tech.png" alt="研究する分野を選ぶ画面" loading="lazy"><figcaption>技術の研究</figcaption></figure>
   <figure><img src="img/races.png" alt="種族の関係の画面" loading="lazy"><figcaption>種族の関係</figcaption></figure>
   <figure><img src="img/info.png" alt="情報の画面の資料" loading="lazy"><figcaption>情報・資料</figcaption></figure>
@@ -53,6 +55,7 @@ DOSBox のフォルダにファイルをひとつ置くだけで日本語にな�
 <li>ダウンロードした <code>MOO2_JP.zip</code> の中の <code>winmm.dll</code> を、ゲームのフォルダの中の <code>DOSBOX</code> フォルダ（<code>DOSBox.exe</code> があるフォルダ）に置きます。ゲームのフォルダは、Steam のライブラリでゲームを右クリックし、「管理」→「ローカルファイルを閲覧」で開けます。</li>
 <li>いつもどおり Steam から起動します。最初の起動では日本語のデータを作るので、少し時間がかかります。</li>
 </ol>
+<p>ファンパッチ 1.51（<a href="https://moo2mod.com/">moo2mod.com</a>）を入れているときも、同じ <code>winmm.dll</code> をそのまま使えます。1.51 の MOO2 Launcher はゲームのフォルダの DOSBox で起動するので、Launcher から起動すれば日本語になります。</p>
 <p>ゲームのファイルは書き換えません。日本語化に使うファイル（日本語の文章と絵のデータと、EXE に手を入れたコピー）は <code>%LOCALAPPDATA%\MOO2_JP</code> に作られます。</p>
 
 <h2>外し方</h2>
@@ -71,12 +74,14 @@ DOSBox のフォルダにファイルをひとつ置くだけで日本語にな�
 <ul>
 <li>星の名前、皇帝の名前、艦の名前、指導者の名前、自分で付けたセーブの名前は英語のままです。名前は英字で入力します。</li>
 <li>ネットワーク対戦の接続中に出る画面の見出しと、タイトル画面の制作者の名前は英語のままです。</li>
+<li>ファンパッチ 1.51 の、主画面で数字キーを押して動かすスクリプトの表示、設定ファイル（CFG）やスクリプトのエラーの表示、タイトル画面の版の表示は英語のままです。1.51 に入っている改造（ICE、VDC など）で書き換えられた説明も、一部が英語のままです。</li>
 <li>Steam 版（DOSBox 0.74 付き）で確かめています。DOSBox やゲームのファイルの中身が違うときは、日本語化せずに英語のまま動きます。</li>
 <li>ほかの改造のうち、<code>DOSBOX</code> フォルダに <code>winmm.dll</code> を置くものとは同時に使えません。</li>
 </ul>
 
 <h2>更新履歴</h2>
 <ul>
+<li>v1.1（2026-11-29）: ファンパッチ 1.51 に対応。コロニーの一覧の下の欄など、影付きの字で描く所の日本語が出なかったのを直しました。コロニーの画面の題の「農業・工業・研究」の表示を【研究】のような形にしました。</li>
 <li>v1.0（2026-11-29）: 最初の版</li>
 </ul>
 

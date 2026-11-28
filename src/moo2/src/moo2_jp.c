@@ -1,5 +1,6 @@
 /*
  * Master of Orion II (Steam, DOS) 日本語化パッチ - DOSBox に読み込ませる winmm.dll（本物の winmm.dll へ中継する）
+ *  ファンパッチ 1.51 の ORION150.EXE（元の EXE と同じ配置で、ここで書き換える所は同じ）と、その版違いの LBX にも対応する
  *  - DOSBox が開く Orion2.exe と文章の LBX を、%LOCALAPPDATA%\MOO2_JP に作った日本語版のコピーに差し替える
  *    （Orion2.exe はデータの領域を広げ、始まりの命令を DLL への呼び出しにしたもの）
  *  - プログラムが始まったら（呼び出し 0）、字を描く関数と行の折り返しを書き換える:
@@ -127,7 +128,9 @@ static __inline void wd(uint32_t a, uint32_t v) { wb(a, (uint8_t)v); wb(a + 1, (
  *  'H' ゲームの字体（0-7）ごとの描き方: {u8 字形の組（0 = 8, 1 = 12, 2 = 14, 3 = 16 ドット）, i8 上下のずらし, u8 1 バイト目の幅, u8 2 バイト目の幅}
  *  'X' ファイルの書き換え: 名前[16], u32 種類（0 ふつう, 1 LBX）, u32 元の大きさ, u32 元の CRC, u32 件数,
  *      {u8 操作（0 書く, 1 後ろに足す, 2 項目を置き換える）, u8 0, u16 項目, u32 位置, u32 長さ, 中身[長さ（操作 1 は無し）]}
+ *      同じ名前の 'X' が幾つもあるとき（ファンパッチ 1.51 の版違いの LBX）は、元の大きさ・CRC の合うものを使う
  *  'S' EXE の文: u32 件数, {u32 文の位置（データ領域の中）, u32 長さ, u32 指す所の数, u32 指す所[]（コード領域の中の番地）, 文[長さ]（4 バイトに揃える）}
+ *  'T' 'S' と同じ形で、ファンパッチ 1.51 の ORION150.EXE のとき 'S' の代わりに使う
  *  'R' EXE の数値の書き換え: u32 件数, {u32 番地（コード領域）, u32 元の値, u32 新しい値}（新しい値の上位 1 ビット = データ領域の中の位置）
  */
 #pragma pack(push, 1)
@@ -140,10 +143,11 @@ static int g_enabled;
 static const uint8_t *g_glyphs; static uint32_t g_nglyph;
 #define GLYPH_SIZE 92
 static const hfont *g_hf;
-#define MAXFILES 64
+#define MAXFILES 192
 static const uint8_t *g_files[MAXFILES];
 static int g_nfiles;
-static const uint8_t *g_strs, *g_reps;
+static const uint8_t *g_strs, *g_strs150, *g_reps;
+static int g_exe150;              /* 動いているのが ORION150.EXE（ファンパッチ 1.51） */
 #define IS_LEAD(c) ((c) >= 0x96 && (c) <= 0xbf)
 #define IS_TRAIL(c) ((c) >= 0xc0)
 #define ZW 0x1f
@@ -173,6 +177,7 @@ static int load_blob(HMODULE self)
         if (t == 'G') { g_nglyph = *(const uint32_t*)d; g_glyphs = d + 4; }
         else if (t == 'H') g_hf = (const hfont*)d;
         else if (t == 'S') g_strs = d;
+        else if (t == 'T') g_strs150 = d;
         else if (t == 'R') g_reps = d;
         else if (t == 'X' && g_nfiles < MAXFILES) g_files[g_nfiles++] = d;
         p = d + len;
@@ -276,11 +281,12 @@ static int jp_char(uint8_t c, int x, int y, int *nx, uint32_t base, int pitch, i
     if (c == ZW) { *nx = x; g_lead = 0; return 1; }
     if (IS_LEAD(c)) { g_lead = c; *nx = x + char_w(c); return 1; }
     if (IS_TRAIL(c)) {
+        /* 1 バイト目は次の 1 バイト目・英数字まで覚えておく。影付きの字（0x106xxx）は 1 字ごとに影 3 回と本体を
+           描くので、1 バイト目 4 回のあとに 2 バイト目が 4 回来る */
         if (g_lead) {
             int g = jp_glyph(g_lead, c);
             if (g >= 0) draw_glyph(g, x - char_w(g_lead), y, base, pitch, cx0, cy0, cx1, cy1, main_color());
         }
-        g_lead = 0;
         *nx = x + char_w(c);
         return 1;
     }
@@ -294,9 +300,23 @@ static void screen(uint32_t *base, int *pitch)
 }
 
 /* 呼び出し 1・2: 画面に 1 字（関数の頭の push 4ch; call __CHK を置き換え） */
+#ifdef MO_TEST
+/* 試験用: 字を描く関数を呼んだ所（[esp] の戻り先）を、初めてのものだけ記録する */
+static void trace_ret(const char *tag, uint32_t ret)
+{
+    static uint32_t seen[256]; static int ns;
+    int i;
+    for (i = 0; i < ns; i++) if (seen[i] == ret) return;
+    if (ns < 256) seen[ns++] = ret;
+    dbg("trace %s from va %x (c=%02x)\n", tag, ret + PHYS_CS - g_o1 + 0x10000u, (uint8_t)R_EBX);
+}
+#endif
 static void char_common(uint32_t va_ret)
 {
     uint32_t base; int pitch, nx;
+#ifdef MO_TEST
+    trace_ret(va_ret == VA_CHAR_RET ? "char" : "chart", rd(PHYS_SS + R_ESP));
+#endif
     screen(&base, &pitch);
     if (jp_char((uint8_t)R_EBX, (int16_t)R_EAX, (int16_t)R_EDX, &nx, base, pitch, 0, 0, 639, 479)) {
         R_EAX = (uint32_t)nx;
@@ -374,7 +394,7 @@ static int patch_code(uint32_t va, const uint8_t *orig, int n, int cb, int len)
 /* 'S': 文をデータ領域の広げた所に書き、それを指す所を書き換える */
 static void apply_strings(void)
 {
-    const uint8_t *p = g_strs;
+    const uint8_t *p = g_exe150 && g_strs150 ? g_strs150 : g_strs;
     uint32_t n, i, k, sites = 0;
     if (!p) return;
     n = *(const uint32_t*)p; p += 4;
@@ -428,6 +448,9 @@ static uint32_t __cdecl cb_entry(void)
         patch_code(VA_BMP, bmp, 12, 4, 16);
         patch_code(VA_WRAP1, w1, 5, 5, 5);
         patch_code(VA_WRAP2, w2, 5, 6, 5);
+#ifdef MO_TEST
+        { static const uint8_t chk50[] = {0x68, 0x50, 0x00, 0x00, 0x00, 0xe8}; patch_code(0x1227ecu, chk50, 6, 7, 10); }
+#endif
     }
     apply_strings();
     apply_reps();
@@ -437,12 +460,26 @@ static uint32_t __cdecl cb_entry(void)
 }
 
 static int g_cb_installed;
+#ifdef MO_TEST
+/* 試験用: 字形を描く所（0x1227ec）に日本語の字が来たら、呼んだ所を記録する */
+static uint32_t __cdecl cb_trace(void)
+{
+    trace_ret("blit", rd(PHYS_SS + R_ESP));
+    return 0;
+}
+#define NCB 8
+#else
 #define NCB 7
+#endif
 static int install_callbacks(void)
 {
     uint32_t *tab = (uint32_t*)A_CB_HANDLERS;
     int b = g_cb_base, i;
+#ifdef MO_TEST
+    static const void *fn[NCB] = {cb_entry, cb_char, cb_chart, cb_clip, cb_bmp, cb_wrap1, cb_wrap2, cb_trace};
+#else
     static const void *fn[NCB] = {cb_entry, cb_char, cb_chart, cb_clip, cb_bmp, cb_wrap1, cb_wrap2};
+#endif
     if (g_cb_installed) return 1;
     for (i = 0; i < NCB; i++)
         if (tab[b + i] != A_CB_ILLEGAL) { dbg("callback slot %x busy\n", b + i); return 0; }
@@ -564,39 +601,71 @@ static const char *base_name(const char *p)
     for (q = p; *q; q++) if (*q == '\\' || *q == '/' || *q == ':') b = q + 1;
     return b;
 }
+/* 開いたファイル（DOSBox が開く本当の場所）ごとに、差し替えるコピーの場所を覚えておく */
+#define MAXMEMO 256
+typedef struct { char path[MAX_PATH]; char out[MAX_PATH]; uint8_t ok, exe, exe150; } memo_t;
+static memo_t g_memo[MAXMEMO];
+static int g_nmemo;
+static const char *memo_use(const memo_t *m, char *buf, int *is_exe)
+{
+    if (!m->ok) return NULL;
+    lstrcpyA(buf, m->out);
+    *is_exe = m->exe;
+    if (m->exe) g_exe150 = m->exe150;
+    return buf;
+}
 static const char *patched_path(const char *orig_path, char *buf, int *is_exe)
 {
     const char *bn = base_name(orig_path);
     const uint8_t *x = NULL;
-    uint32_t n, on;
+    uint32_t n, on, crc;
     uint8_t *b, *o;
-    int i;
-    for (i = 0; i < g_nfiles; i++) if (!_stricmp(bn, (const char*)g_files[i])) { x = g_files[i]; break; }
-    if (!x) return NULL;
-    *is_exe = !_stricmp(bn, "ORION2.EXE");
-    wsprintfA(buf, "%s\\%08X_%s", g_dir, g_blob_crc, bn);
-    if (GetFileAttributesA(buf) != INVALID_FILE_ATTRIBUTES) return buf;
-    {   /* 前の版のパッチで作ったコピーは消す */
-        char pat[MAX_PATH], old[MAX_PATH], cur[16];
-        WIN32_FIND_DATAA fd;
-        HANDLE fh;
-        wsprintfA(pat, "%s\\????????_%s", g_dir, bn);
-        wsprintfA(cur, "%08X_", g_blob_crc);
-        fh = FindFirstFileA(pat, &fd);
-        if (fh != INVALID_HANDLE_VALUE) {
-            do {
-                if (_strnicmp(fd.cFileName, cur, 9)) { wsprintfA(old, "%s\\%s", g_dir, fd.cFileName); DeleteFileA(old); }
-            } while (FindNextFileA(fh, &fd));
-            FindClose(fh);
-        }
-    }
+    int i, any = 0;
+    memo_t *m = NULL;
+    for (i = 0; i < g_nfiles; i++) if (!_stricmp(bn, (const char*)g_files[i])) { any = 1; break; }
+    if (!any) return NULL;
+    for (i = 0; i < g_nmemo; i++) if (!_stricmp(g_memo[i].path, orig_path)) return memo_use(&g_memo[i], buf, is_exe);
     b = read_all(orig_path, &n);
     if (!b) return NULL;
-    o = build_file(x, b, n, &on);
-    if (!o) { free(b); return NULL; }
-    if (!write_all(buf, o, on)) { free(o); return NULL; }
-    free(o);
-    dbg("built %s\n", buf);
+    crc = crc32(b, n);
+    for (i = 0; i < g_nfiles; i++) {
+        const uint8_t *c = g_files[i];
+        if (!_stricmp(bn, (const char*)c) && *(const uint32_t*)(c + 20) == n && *(const uint32_t*)(c + 24) == crc) { x = c; break; }
+    }
+    if (g_nmemo < MAXMEMO && lstrlenA(orig_path) < MAX_PATH) {
+        m = &g_memo[g_nmemo++];
+        memset(m, 0, sizeof *m);
+        lstrcpyA(m->path, orig_path);
+    }
+    if (!x) { dbg("%s: no matching data (size %u, crc %08x)\n", orig_path, n, crc); free(b); return NULL; }
+    *is_exe = !_stricmp(bn, "ORION2.EXE") || !_stricmp(bn, "ORION150.EXE");
+    if (*is_exe) g_exe150 = !_stricmp(bn, "ORION150.EXE");
+    wsprintfA(buf, "%s\\%08X_%08X_%s", g_dir, g_blob_crc, crc, bn);
+    if (GetFileAttributesA(buf) == INVALID_FILE_ATTRIBUTES) {
+        {   /* 前の版のパッチで作ったコピーは消す */
+            char pat[MAX_PATH], old[MAX_PATH], cur[16];
+            WIN32_FIND_DATAA fd;
+            HANDLE fh;
+            wsprintfA(pat, "%s\\*_%s", g_dir, bn);
+            wsprintfA(cur, "%08X_", g_blob_crc);
+            fh = FindFirstFileA(pat, &fd);
+            if (fh != INVALID_HANDLE_VALUE) {
+                do {
+                    if (_strnicmp(fd.cFileName, cur, 9)) { wsprintfA(old, "%s\\%s", g_dir, fd.cFileName); DeleteFileA(old); }
+                } while (FindNextFileA(fh, &fd));
+                FindClose(fh);
+            }
+        }
+        o = build_file(x, b, n, &on);
+        if (!o) { free(b); return NULL; }
+        if (!write_all(buf, o, on)) { free(o); return NULL; }
+        free(o);
+        dbg("built %s\n", buf);
+    } else free(b);
+    if (m) {
+        lstrcpyA(m->out, buf);
+        m->ok = 1; m->exe = (uint8_t)*is_exe; m->exe150 = (uint8_t)g_exe150;
+    }
     return buf;
 }
 static FILE *__cdecl hook_fopen(const char *name, const char *mode)

@@ -161,7 +161,7 @@ def start(variant):
         exe = os.path.join(gd, 'DOSBox.exe')
     # 試験用の設定（窓・音なし）と、ゲームのコピー（test/game。セーブなどを本物のフォルダに書かないように）
     conf = open(os.path.join(ROOT, 'test', os.environ.get('MO_CONF', 'test.conf')), encoding='utf-8').read()
-    conf = conf.replace('@GAME@', os.path.join(ROOT, 'test', 'game'))
+    conf = conf.replace('@GAME@', os.path.join(ROOT, 'test', os.environ.get('MO_GAME', 'game')))
     run = os.path.join(ROOT, 'test', 'run.conf')
     open(run, 'w', encoding='utf-8').write(conf)
     p = subprocess.Popen([exe, '-noconsole', '-conf', os.path.join(GAME, 'dosboxMOO2.conf'), '-conf', run],

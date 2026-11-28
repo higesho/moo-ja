@@ -477,18 +477,39 @@ def stamp(frames, it, done):
                 if v != T: fr[Y + y][X + x] = v
 
 
-def build(preview=False, only=None):
+def build_variant(fn, path, base, preview=False):
+    """ファンパッチ 1.51 の版違いの LBX（path）の差し替える絵 {項目: bytes}。
+    base = build() の結果。元と同じ絵（番号がずれていても）はそのまま使い、変わった絵は描き直す"""
+    from imgspec import SPEC, SPEC150
+    a = lbx.read(fn)[2]; b = lbx.read(path)[2]
+    out, redo = {}, {}
+    mine = {k: ne for (f, k), ne in base.items() if f == fn}
+    for j in range(len(b)):
+        ks = [j] if j in mine and j < len(a) and a[j] == b[j] else [k for k in mine if a[k] == b[j]]
+        if ks: out[j] = mine[ks[0]]
+        elif (fn, j) in SPEC150: redo[(fn, j)] = SPEC150[(fn, j)]
+        elif j in mine and j < len(a) and (img.header(b[j])['w'], img.header(b[j])['h']) == (img.header(a[j])['w'], img.header(a[j])['h']):
+            redo[(fn, j)] = SPEC[(fn, j)]
+    lost = [k for k in mine if not any(a[k] == x for x in b) and (fn, k) not in redo]
+    if lost: print('   %s: pictures not in %s: %s' % (fn, os.path.basename(path), lost))
+    if redo:
+        for (f, k), ne in build(preview, [fn], src={fn: path}, spec=redo, tag='150').items(): out[k] = ne
+    return out
+
+
+def build(preview=False, only=None, src=None, spec=None, tag=''):
     from imgspec import SPEC
     from PIL import Image
+    if spec is None: spec = SPEC
     out = {}
     pd = os.path.join(ROOT, 'work', 'imgjp')
     if preview: os.makedirs(pd, exist_ok=True)
     cache = {}
     done = {}            # (LBX, 番号) → (元のこま, 新しいこま)。stamp が使う
-    order = sorted(SPEC.items(), key=lambda kv: any('stamp' in it for it in kv[1]))
+    order = sorted(spec.items(), key=lambda kv: any('stamp' in it for it in kv[1]))
     for (fn, ent), items in order:
         if only and fn not in only: continue
-        if fn not in cache: cache[fn] = lbx.read(fn)[2]
+        if fn not in cache: cache[fn] = lbx.read((src or {}).get(fn, fn))[2]
         e = cache[fn][ent]
         H = img.header(e)
         orig = compose(e)
@@ -535,7 +556,7 @@ def build(preview=False, only=None):
                     im = Image.new('RGB', (H['w'], H['h']))
                     im.putdata([(255, 0, 255) if c == T else pal[c] for r in fr for c in r])
                     W.paste(im.resize((H['w'] * z, H['h'] * z), Image.NEAREST), (f * (H['w'] * z + 4), row * (H['h'] * z + 4)))
-            W.save(os.path.join(pd, '%s_%d.png' % (fn[:-4], ent)))
+            W.save(os.path.join(pd, '%s%s_%d.png' % (fn[:-4], tag, ent)))
     return out
 
 
