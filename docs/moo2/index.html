@@ -25,7 +25,7 @@
 画面の絵に描かれたボタンや見出しも日本語に描き直しています。
 DOSBox のフォルダにファイルをひとつ置くだけで日本語になり、消せば英語に戻ります。
 ファンパッチ 1.51 を当てた状態にも対応しています。</p>
-<p><a class="dl" href="https://github.com/higesho/moo-ja/releases/tag/moo2-v1.3">ダウンロード（GitHub）</a></p>
+<p><a class="dl" href="https://github.com/higesho/moo-ja/releases/tag/moo2-v1.3">ダウンロード（GitHub）</a><a class="dl sub" href="#baa">Battle at Antares 用はこちら</a></p>
 </section>
 
 <div class="text">
@@ -79,8 +79,55 @@ DOSBox のフォルダにファイルをひとつ置くだけで日本語にな�
 <li>ほかの改造のうち、<code>DOSBOX</code> フォルダに <code>winmm.dll</code> を置くものとは同時に使えません。</li>
 </ul>
 
+<h2 id="baa">Battle at Antares で遊ぶ</h2>
+<p>「<a href="https://github.com/Crono141/battle-at-antares">Battle at Antares</a>」は、マスター・オブ・オリオン2をいまの PC で遊びやすく作り直した、ファンメイドのリメイクです（Orion2 Redone が元になっています）。
+ゲームの中身は元のゲームのままに、星図を自由に動かして拡大・縮小でき、コロニーや惑星、艦隊、指導者、研究、艦の設計を星図の上に重ねた窓で操作する新しい画面（Antares UI）で遊べます。宇宙の戦闘もこの画面で行い、高解像度の絵も使えます。
+ファンパッチ 1.50 の便利な機能や、ICE・VDC などの改造も「パッケージ」として入っています。
+Windows・Linux・Mac 版があり、遊ぶには元のゲーム（Steam 版や GOG 版の Master of Orion 2）が必要です。</p>
+<p>Battle at Antares 用の日本語化パッチ（<code>BAA_JP.zip</code>）は、このページのパッチと同じ訳で、新しい画面のボタンやお知らせ、やることの一覧から、研究・銀河のニュース・評議会・外交・技術の説明・ヘルプまで日本語にします。
+v1.50 の改造（Basic）や ICE、VDC などのパッケージを使っているときも、それらが書き換えた文を日本語にします。</p>
+<p><a class="dl" href="https://github.com/higesho/moo-ja/releases/tag/baa-v1.1">Battle at Antares 用のダウンロード（GitHub）</a></p>
+</div>
+
+<div class="shots free">
+  <figure><img src="img/baa-title.png" alt="Battle at Antares のタイトル画面" loading="lazy"><figcaption>タイトル（Battle at Antares）</figcaption></figure>
+  <figure><img src="img/baa-galaxy.png" alt="Battle at Antares の星図とやることの一覧" loading="lazy"><figcaption>星図（Battle at Antares）</figcaption></figure>
+  <figure><img src="img/baa-colony.png" alt="Battle at Antares の星系・コロニー・建造の画面" loading="lazy"><figcaption>コロニーと建造（Battle at Antares）</figcaption></figure>
+  <figure><img src="img/baa-research.png" alt="Battle at Antares の研究する技術を選ぶ画面" loading="lazy"><figcaption>技術の研究（Battle at Antares）</figcaption></figure>
+  <figure><img src="img/baa-gnn.png" alt="Battle at Antares の銀河のニュース" loading="lazy"><figcaption>銀河のニュース（Battle at Antares）</figcaption></figure>
+  <figure><img src="img/baa-council.png" alt="Battle at Antares の銀河評議会" loading="lazy"><figcaption>銀河評議会（Battle at Antares）</figcaption></figure>
+</div>
+
+<div class="text">
+<h3>Battle at Antares の入れ方</h3>
+<ol>
+<li>先に、Steam か GOG で Master of Orion 2 を入れておきます。</li>
+<li><a href="https://github.com/Crono141/battle-at-antares/releases">Battle at Antares の Releases</a> から Windows 版をダウンロードします。セットアップ（インストーラー）か、zip を好きな場所（「Program Files」の中は避けます）に展開したものを使います。</li>
+<li><code>antares-launcher.exe</code> を起動します。最初の起動でセットアップが開き、入っている Master of Orion 2 を探して、必要なファイル（約 300 MB）を Battle at Antares のフォルダに写します。元のゲームは書き換えません。高解像度の絵をダウンロードするかもここで選べます。</li>
+<li>「Play」で遊べます。「Windows によって PC が保護されました」と出たら、「詳細情報」→「実行」を押します。</li>
+</ol>
+
+<h3>日本語化パッチの入れ方</h3>
+<ol>
+<li>ダウンロードした <code>BAA_JP.zip</code> の中身を、Battle at Antares のフォルダ（<code>antares-godot.exe</code> があるフォルダ）に、フォルダの形のままコピーします（<code>version.dll</code>、<code>data\hestrngs.json5</code>、<code>data\mods\japanese.zip</code>）。</li>
+<li><code>antares-launcher.exe</code> を起動し、「Packages」のタブで「Japanese」に印を付けます。<code>datantares.cfg</code> に <code>enable japanese;</code> の行を足しても同じです。</li>
+<li>「Play」で起動します。最初の起動では日本語のデータを作るので、少し時間がかかります。</li>
+</ol>
+<p>ゲームのファイルは書き換えません。日本語化に使うファイルは <code>%LOCALAPPDATA%\MOO2_JPaa</code> に作られます。
+外すときは、Packages のタブで「Japanese」の印を外し、<code>version.dll</code>、<code>data\hestrngs.json5</code>、<code>data\mods\japanese.zip</code> を消します。</p>
+
+<h3>Battle at Antares で遊ぶときの注意</h3>
+<ul>
+<li>Battle at Antares 0.8.0（Windows 版）で確かめています。版が変わると、日本語にならない所が出ることがあります。Linux 版と Mac 版には使えません。</li>
+<li>星の名前、皇帝の名前、艦の名前と艦の設計の名前、指導者の名前は英語のままです。</li>
+<li>ランチャー（<code>antares-launcher.exe</code>）の画面と、classic 版（<code>antares.exe</code>）は英語のままです。</li>
+<li>パッケージ（改造）は、Battle at Antares 0.8.0 に入っているもの（Basic、ICE、ICE-X、VDC-GM3、v1.20、v1.50i、Melee など）の文を日本語にします。パッケージが新しくなると、その文は英語に戻ります。</li>
+</ul>
+
 <h2>更新履歴</h2>
 <ul>
+<li>Battle at Antares 用 v1.1（2026-11-29）: Basic（v1.50）、ICE、VDC-GM3、v1.20、v1.50i、Melee のパッケージが書き換えた文（ヘルプ、技術の名前と説明、出来事、指導者、星系の特別なものの説明など）を日本語にしました。ICE や VDC-GM3 などのパッケージを入れると、設定の読み込みで止まって起動できなかったのを直しました。タイトル画面の読み込んだパッケージの一覧で、日本語化のパッケージの名前が化けていたのを直しました。バナーの色を選ぶ画面の見出し、技術の一覧の「業績」「装備」、設定を読み込んだときの知らせを日本語にしました。</li>
+<li>Battle at Antares 用 v1.0（2026-11-29）: 最初の版</li>
 <li>v1.3（2026-11-29）: ファンパッチ 1.51 に入っている改造（ICE、VDC、1.20 の設定）が書き換えた説明や技術の名前などを日本語にしました。技術の説明などの見出しの大きな字で、日本語が暗い色になっていたのを直しました。</li>
 <li>v1.2（2026-11-29）: 確認の画面や説明の文で、ところどころ字が別の字に化けたり抜けたりしていたのを直しました。日本語の行で字の間が広がって表示されることがあったのを直しました。</li>
 <li>v1.1（2026-11-29）: ファンパッチ 1.51 に対応。コロニーの一覧の下の欄など、影付きの字で描く所の日本語が出なかったのを直しました。コロニーの画面の題の「農業・工業・研究」の表示を【研究】のような形にしました。</li>
@@ -94,6 +141,7 @@ DOSBox のフォルダにファイルをひとつ置くだけで日本語にな�
 <ul>
 <li>日本語の表示に、東雲フォント 16・14・12 ドット（パブリックドメイン）と、k8x12（門真なむ、自由に利用・再配布可）を使っています。</li>
 <li>画面の絵の日本語には、美咲ゴシック第2（門真なむ）と Noto Sans Mono CJK JP（Adobe / Google）を使っています。どちらも SIL Open Font License 1.1 です（配布物の OFL.txt）。</li>
+<li>Battle at Antares 用の DLL のフックに MinHook（Tsuda Kageyu、2 条項 BSD ライセンス）を使っています。</li>
 <li>このパッチの使用は自己責任でお願いします。</li>
 <li>配布物には原作のプログラムやデータは入っていません。</li>
 </ul>

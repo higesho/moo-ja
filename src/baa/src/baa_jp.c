@@ -117,24 +117,24 @@ static int write_all_w(const wchar_t *path, const uint8_t *b, uint32_t n)
     DeleteFileW(path);
     return MoveFileW(tmp, path);
 }
-/* 'X' 節のとおりに作る（LBX だけ）。元の大きさ・CRC が合わなければ作らない */
-static uint8_t *build_file(const uint8_t *x, uint8_t *b, uint32_t n, uint32_t *outn)
+/* LBX に手を入れる（op 0: 項目の中に書く、1: 項目を広げる、2: 項目を置き換える）。*pp は次の手へ進める */
+static uint8_t *lbx_apply(const uint8_t **pp, uint32_t cnt, const uint8_t *b, uint32_t n, uint32_t *outn)
 {
-    uint32_t kind = *(const uint32_t*)(x + 16), size = *(const uint32_t*)(x + 20), crc = *(const uint32_t*)(x + 24);
-    uint32_t cnt = *(const uint32_t*)(x + 28), i;
-    const uint8_t *p = x + 32;
+    const uint8_t *p = *pp;
     uint16_t ne;
     const uint32_t *offs;
-    uint8_t **ent, *o;
-    uint32_t *elen, total, pos, e, hdr;
-    if (kind != 1 || size != n || crc32(b, n) != crc) return NULL;
-    /* LBX: u16 件数, u16 FEAD, u32 ?, u32 位置[件数+1] */
+    uint8_t **ent, *o = NULL;
+    uint32_t *elen, total, pos, e, hdr, i;
+    int bad = 0;
+    if (n < 12) return NULL;
     ne = *(const uint16_t*)b;
     offs = (const uint32_t*)(b + 8);
-    ent = (uint8_t**)calloc(ne, sizeof(uint8_t*));
-    elen = (uint32_t*)calloc(ne, 4);
+    if (8 + 4 * ((uint32_t)ne + 1) > n) return NULL;
+    ent = (uint8_t**)calloc(ne ? ne : 1, sizeof(uint8_t*));
+    elen = (uint32_t*)calloc(ne ? ne : 1, 4);
     hdr = offs[0];
     for (e = 0; e < ne; e++) {
+        if (offs[e + 1] < offs[e] || offs[e + 1] > n) { bad = 1; elen[e] = 0; ent[e] = (uint8_t*)malloc(1); continue; }
         elen[e] = offs[e + 1] - offs[e];
         ent[e] = (uint8_t*)malloc(elen[e] + 1);
         memcpy(ent[e], b + offs[e], elen[e]);
@@ -143,13 +143,13 @@ static uint8_t *build_file(const uint8_t *x, uint8_t *b, uint32_t n, uint32_t *o
         uint8_t op = p[0];
         uint16_t en = *(const uint16_t*)(p + 2);
         uint32_t off = *(const uint32_t*)(p + 4), len = *(const uint32_t*)(p + 8);
-        if (en >= ne) return NULL;
+        if (en >= ne) { bad = 1; p += 12 + (op == 1 ? 0 : len); continue; }
         if (op == 0) {
-            if (off + len > elen[en]) return NULL;
-            memcpy(ent[en] + off, p + 12, len);
+            if (off + len > elen[en]) bad = 1;
+            else memcpy(ent[en] + off, p + 12, len);
             p += 12 + len;
         } else if (op == 1) {
-            ent[en] = (uint8_t*)realloc(ent[en], elen[en] + len);
+            ent[en] = (uint8_t*)realloc(ent[en], elen[en] + len + 1);
             memset(ent[en] + elen[en], 0, len);
             elen[en] += len;
             p += 12;
@@ -160,21 +160,326 @@ static uint8_t *build_file(const uint8_t *x, uint8_t *b, uint32_t n, uint32_t *o
             p += 12 + len;
         }
     }
-    total = hdr;
-    for (e = 0; e < ne; e++) total += elen[e];
-    o = (uint8_t*)malloc(total);
-    memcpy(o, b, hdr);
-    pos = hdr;
-    for (e = 0; e < ne; e++) {
-        ((uint32_t*)(o + 8))[e] = pos;
-        memcpy(o + pos, ent[e], elen[e]);
-        pos += elen[e];
-        free(ent[e]);
+    *pp = p;
+    if (!bad) {
+        total = hdr;
+        for (e = 0; e < ne; e++) total += elen[e];
+        o = (uint8_t*)malloc(total ? total : 1);
+        memcpy(o, b, hdr);
+        pos = hdr;
+        for (e = 0; e < ne; e++) {
+            ((uint32_t*)(o + 8))[e] = pos;
+            memcpy(o + pos, ent[e], elen[e]);
+            pos += elen[e];
+        }
+        ((uint32_t*)(o + 8))[ne] = pos;
+        *outn = total;
     }
-    ((uint32_t*)(o + 8))[ne] = pos;
+    for (e = 0; e < ne; e++) free(ent[e]);
     free(ent); free(elen);
-    *outn = total;
     return o;
+}
+/* LBX の 1 項目だけのファイル（パッケージの data/X.LBX/NNN）に手を入れる。手の項目の番号は 0 */
+static uint8_t *raw_apply(const uint8_t **pp, uint32_t cnt, const uint8_t *b, uint32_t n, uint32_t *outn)
+{
+    const uint8_t *p = *pp;
+    uint8_t *o = (uint8_t*)malloc(n + 1);
+    uint32_t on = n, i;
+    int bad = 0;
+    memcpy(o, b, n);
+    for (i = 0; i < cnt; i++) {
+        uint8_t op = p[0];
+        uint32_t off = *(const uint32_t*)(p + 4), len = *(const uint32_t*)(p + 8);
+        if (op == 0) {
+            if (off + len > on) bad = 1; else memcpy(o + off, p + 12, len);
+            p += 12 + len;
+        } else if (op == 1) {
+            o = (uint8_t*)realloc(o, on + len + 1); memset(o + on, 0, len); on += len;
+            p += 12;
+        } else {
+            o = (uint8_t*)realloc(o, len + 1); memcpy(o, p + 12, len); on = len;
+            p += 12 + len;
+        }
+    }
+    *pp = p;
+    if (bad) { free(o); return NULL; }
+    *outn = on;
+    return o;
+}
+/* 文のファイル（設定 .cfg）: 位置の順に「元の ol バイトを len バイトに置き換える」（op 3、ol は 2 バイト目からの u16） */
+static uint8_t *splice_apply(const uint8_t **pp, uint32_t cnt, const uint8_t *b, uint32_t n, uint32_t *outn)
+{
+    const uint8_t *p = *pp, *r = p;
+    uint32_t total = n, pos = 0, q = 0, i;
+    uint8_t *o;
+    for (i = 0; i < cnt; i++) {
+        uint32_t len = *(const uint32_t*)(r + 8);
+        total = total - *(const uint16_t*)(r + 2) + len;
+        r += 12 + len;
+    }
+    *pp = r;
+    o = (uint8_t*)malloc(total + 1);
+    for (i = 0; i < cnt; i++) {
+        uint16_t ol = *(const uint16_t*)(p + 2);
+        uint32_t off = *(const uint32_t*)(p + 4), len = *(const uint32_t*)(p + 8);
+        if (p[0] != 3 || off < pos || off + ol > n) { free(o); return NULL; }
+        memcpy(o + q, b + pos, off - pos); q += off - pos;
+        memcpy(o + q, p + 12, len); q += len;
+        pos = off + ol;
+        p += 12 + len;
+    }
+    memcpy(o + q, b + pos, n - pos); q += n - pos;
+    *outn = q;
+    return o;
+}
+
+/* ---- deflate を戻す（zip の中のファイル用。RFC 1951） */
+typedef struct { const uint8_t *s; uint32_t sn, sp; uint32_t bb, bc; uint8_t *d; uint32_t dn, dp; int err; } inf_t;
+typedef struct { uint16_t cnt[16]; uint16_t sym[320]; } huf_t;
+static uint32_t inf_bits(inf_t *z, int n)
+{
+    uint32_t v;
+    while (z->bc < (uint32_t)n) {
+        if (z->sp >= z->sn) { z->err = 1; return 0; }
+        z->bb |= (uint32_t)z->s[z->sp++] << z->bc; z->bc += 8;
+    }
+    v = z->bb & ((1u << n) - 1); z->bb >>= n; z->bc -= n;
+    return v;
+}
+static void huf_build(huf_t *h, const uint8_t *len, int n)
+{
+    uint16_t offs[16];
+    int i;
+    memset(h->cnt, 0, sizeof h->cnt);
+    for (i = 0; i < n; i++) h->cnt[len[i]]++;
+    h->cnt[0] = 0;
+    offs[1] = 0;
+    for (i = 1; i < 15; i++) offs[i + 1] = offs[i] + h->cnt[i];
+    for (i = 0; i < n; i++) if (len[i]) h->sym[offs[len[i]]++] = (uint16_t)i;
+}
+static int huf_dec(inf_t *z, const huf_t *h)
+{
+    int code = 0, first = 0, index = 0, l;
+    for (l = 1; l < 16; l++) {
+        code |= (int)inf_bits(z, 1);
+        if (z->err) return -1;
+        if (code - h->cnt[l] < first) return h->sym[index + (code - first)];
+        index += h->cnt[l]; first += h->cnt[l]; first <<= 1; code <<= 1;
+    }
+    z->err = 1;
+    return -1;
+}
+static const uint16_t LBASE[29] = {3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258};
+static const uint8_t LEXT[29] = {0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0};
+static const uint16_t DBASE[30] = {1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577};
+static const uint8_t DEXT[30] = {0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13};
+static int inf_codes(inf_t *z, const huf_t *lh, const huf_t *dh)
+{
+    for (;;) {
+        int sym = huf_dec(z, lh);
+        if (sym < 0) return 0;
+        if (sym < 256) { if (z->dp >= z->dn) return 0; z->d[z->dp++] = (uint8_t)sym; }
+        else if (sym == 256) return 1;
+        else {
+            uint32_t len, dist;
+            int ds;
+            sym -= 257;
+            if (sym >= 29) return 0;
+            len = LBASE[sym] + inf_bits(z, LEXT[sym]);
+            ds = huf_dec(z, dh);
+            if (ds < 0 || ds >= 30) return 0;
+            dist = DBASE[ds] + inf_bits(z, DEXT[ds]);
+            if (z->err || dist > z->dp || z->dp + len > z->dn) return 0;
+            while (len--) { z->d[z->dp] = z->d[z->dp - dist]; z->dp++; }
+        }
+    }
+}
+static int inflate_raw(const uint8_t *s, uint32_t sn, uint8_t *d, uint32_t dn)
+{
+    inf_t z;
+    int last;
+    memset(&z, 0, sizeof z);
+    z.s = s; z.sn = sn; z.d = d; z.dn = dn;
+    do {
+        uint32_t type;
+        last = (int)inf_bits(&z, 1);
+        type = inf_bits(&z, 2);
+        if (z.err) return 0;
+        if (type == 0) {
+            uint32_t len;
+            z.bb = 0; z.bc = 0;
+            if (z.sp + 4 > z.sn) return 0;
+            len = z.s[z.sp] | (z.s[z.sp + 1] << 8);
+            z.sp += 4;
+            if (z.sp + len > z.sn || z.dp + len > z.dn) return 0;
+            memcpy(z.d + z.dp, z.s + z.sp, len); z.sp += len; z.dp += len;
+        } else if (type == 1) {
+            static huf_t fl, fd;
+            static int done;
+            if (!done) {
+                uint8_t l[288];
+                int i;
+                for (i = 0; i < 144; i++) l[i] = 8;
+                for (; i < 256; i++) l[i] = 9;
+                for (; i < 280; i++) l[i] = 7;
+                for (; i < 288; i++) l[i] = 8;
+                huf_build(&fl, l, 288);
+                for (i = 0; i < 30; i++) l[i] = 5;
+                huf_build(&fd, l, 30);
+                done = 1;
+            }
+            if (!inf_codes(&z, &fl, &fd)) return 0;
+        } else if (type == 2) {
+            static const uint8_t ord[19] = {16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15};
+            uint8_t l[320];
+            huf_t lh, dh;
+            int nlen, ndist, ncode, i;
+            nlen = (int)inf_bits(&z, 5) + 257; ndist = (int)inf_bits(&z, 5) + 1; ncode = (int)inf_bits(&z, 4) + 4;
+            if (z.err || nlen > 286 || ndist > 30) return 0;
+            memset(l, 0, sizeof l);
+            for (i = 0; i < ncode; i++) l[ord[i]] = (uint8_t)inf_bits(&z, 3);
+            huf_build(&lh, l, 19);
+            for (i = 0; i < nlen + ndist; ) {
+                int sym = huf_dec(&z, &lh), rep, v;
+                if (sym < 0) return 0;
+                if (sym < 16) { l[i++] = (uint8_t)sym; continue; }
+                if (sym == 16) { if (!i) return 0; v = l[i - 1]; rep = 3 + (int)inf_bits(&z, 2); }
+                else if (sym == 17) { v = 0; rep = 3 + (int)inf_bits(&z, 3); }
+                else { v = 0; rep = 11 + (int)inf_bits(&z, 7); }
+                if (i + rep > nlen + ndist) return 0;
+                while (rep--) l[i++] = (uint8_t)v;
+            }
+            huf_build(&lh, l, nlen);
+            huf_build(&dh, l + nlen, ndist);
+            if (!inf_codes(&z, &lh, &dh)) return 0;
+        } else return 0;
+        if (z.err) return 0;
+    } while (!last);
+    return z.dp == dn;
+}
+
+/* ---- zip（Battle at Antares の改造のパッケージ）: 手を入れる中のファイルだけ置き換え（無圧縮で）、ほかはそのまま写す
+   手の並び: u16 名前の長さ, u8 種類（1 LBX / 2 文の差し替え / 4 LBX の 1 項目 / 5 中身を置き換え）, u8 0,
+             u32 元の中身の CRC, u32 手の数（5 のときは中身のバイト数）, 名前, 手 */
+static void w16(uint8_t *p, uint16_t v) { memcpy(p, &v, 2); }
+static void w32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
+static uint8_t *zip_apply(const uint8_t *p, uint32_t cnt, const uint8_t *b, uint32_t n, uint32_t *outn)
+{
+    uint32_t eocd = 0, cdoff, cdsize, ne, i, k, q = 0, cap, cq = 0, ccap;
+    uint8_t *o, *cd;
+    const uint8_t **mp;
+    int found = 0, done = 0;
+    if (n < 22) return NULL;
+    for (i = n - 22; ; i--) {
+        if (b[i] == 'P' && b[i + 1] == 'K' && b[i + 2] == 5 && b[i + 3] == 6) { eocd = i; found = 1; break; }
+        if (i == 0 || n - i > 70000) break;
+    }
+    if (!found) return NULL;
+    ne = *(const uint16_t*)(b + eocd + 10);
+    cdsize = *(const uint32_t*)(b + eocd + 12);
+    cdoff = *(const uint32_t*)(b + eocd + 16);
+    if (cdoff + cdsize > eocd) return NULL;
+    /* 手を名前で引けるように、手の頭を並べておく */
+    mp = (const uint8_t**)calloc(cnt ? cnt : 1, sizeof *mp);
+    {
+        const uint8_t *r = p;
+        for (k = 0; k < cnt; k++) {
+            uint16_t nl = *(const uint16_t*)r;
+            uint8_t mk = r[2];
+            uint32_t c = *(const uint32_t*)(r + 8), j;
+            mp[k] = r;
+            r += 12 + nl;
+            if (mk == 5) r += c;
+            else for (j = 0; j < c; j++) { uint8_t op = r[0]; uint32_t len = *(const uint32_t*)(r + 8); r += 12 + (op == 1 ? 0 : len); }
+        }
+    }
+    cap = n + 4096; o = (uint8_t*)malloc(cap);
+    ccap = cdsize + 1024; cd = (uint8_t*)malloc(ccap);
+    {
+        const uint8_t *c = b + cdoff;
+        for (i = 0; i < ne; i++) {
+            uint16_t flags, method, nl, xl, cl, lnl, lxl;
+            uint32_t crc, cs, us, lo, dataoff, ds, wcrc, wsz;
+            const uint8_t *name, *data, *m = NULL;
+            uint8_t *nb = NULL;
+            if (c + 46 > b + cdoff + cdsize || memcmp(c, "PK\1\2", 4)) goto fail;
+            flags = *(const uint16_t*)(c + 8); method = *(const uint16_t*)(c + 10);
+            crc = *(const uint32_t*)(c + 16); cs = *(const uint32_t*)(c + 20); us = *(const uint32_t*)(c + 24);
+            nl = *(const uint16_t*)(c + 28); xl = *(const uint16_t*)(c + 30); cl = *(const uint16_t*)(c + 32);
+            lo = *(const uint32_t*)(c + 42);
+            name = c + 46;
+            if (lo + 30 > n || memcmp(b + lo, "PK\3\4", 4)) goto fail;
+            lnl = *(const uint16_t*)(b + lo + 26); lxl = *(const uint16_t*)(b + lo + 28);
+            dataoff = lo + 30 + lnl + lxl;
+            if (dataoff + cs > n) goto fail;
+            data = b + dataoff;
+            for (k = 0; k < cnt; k++) {
+                uint16_t mnl = *(const uint16_t*)mp[k];
+                if (mnl == nl && !memcmp(mp[k] + 12, name, nl) && *(const uint32_t*)(mp[k] + 4) == crc) { m = mp[k]; break; }
+            }
+            if (m) {
+                uint8_t mk = m[2];
+                uint32_t mc = *(const uint32_t*)(m + 8), on = 0;
+                const uint8_t *ops = m + 12 + nl;
+                uint8_t *raw = (uint8_t*)malloc(us + 1);
+                int ok = method == 0 ? (cs == us && (memcpy(raw, data, us), 1)) : method == 8 ? inflate_raw(data, cs, raw, us) : 0;
+                if (ok && crc32(raw, us) == crc) {
+                    if (mk == 1) nb = lbx_apply(&ops, mc, raw, us, &on);
+                    else if (mk == 2) nb = splice_apply(&ops, mc, raw, us, &on);
+                    else if (mk == 4) nb = raw_apply(&ops, mc, raw, us, &on);
+                    else if (mk == 5) { nb = (uint8_t*)malloc(mc + 1); memcpy(nb, ops, mc); on = mc; }
+                }
+                free(raw);
+                if (nb) { done++; data = nb; ds = on; wcrc = crc32(nb, on); wsz = on; method = 0; }
+                else dbg("zip: could not patch %.*s\n", (int)nl, (const char*)name);
+            }
+            if (!nb) { ds = cs; wcrc = crc; wsz = us; }
+            /* 書く: ローカルの頭（データ記述子は使わない）＋中身 */
+            if (q + 30 + nl + ds > cap) { cap = (q + 30 + nl + ds) * 2; o = (uint8_t*)realloc(o, cap); }
+            memcpy(o + q, "PK\3\4", 4);
+            w16(o + q + 4, *(const uint16_t*)(c + 6));
+            w16(o + q + 6, (uint16_t)(flags & ~8));
+            w16(o + q + 8, method);
+            w32(o + q + 10, *(const uint32_t*)(c + 12));
+            w32(o + q + 14, wcrc); w32(o + q + 18, ds); w32(o + q + 22, wsz);
+            w16(o + q + 26, nl); w16(o + q + 28, 0);
+            memcpy(o + q + 30, name, nl);
+            memcpy(o + q + 30 + nl, data, ds);
+            /* 中央の目録 */
+            if (cq + 46 + nl + xl + cl > ccap) { ccap = (cq + 46 + nl + xl + cl) * 2; cd = (uint8_t*)realloc(cd, ccap); }
+            memcpy(cd + cq, c, 46 + nl + xl + cl);
+            w16(cd + cq + 8, (uint16_t)(flags & ~8)); w16(cd + cq + 10, method);
+            w32(cd + cq + 16, wcrc); w32(cd + cq + 20, ds); w32(cd + cq + 24, wsz);
+            w32(cd + cq + 42, q);
+            cq += 46 + nl + xl + cl;
+            q += 30 + nl + ds;
+            free(nb);
+            c += 46 + nl + xl + cl;
+        }
+    }
+    if (q + cq + 22 > cap) { cap = q + cq + 22; o = (uint8_t*)realloc(o, cap); }
+    memcpy(o + q, cd, cq);
+    memcpy(o + q + cq, b + eocd, 22);
+    w16(o + q + cq + 20, 0);                 /* コメントは付けない */
+    w32(o + q + cq + 12, cq); w32(o + q + cq + 16, q);
+    *outn = q + cq + 22;
+    free(cd); free(mp);
+    dbg("zip: %d of %u files patched\n", done, cnt);
+    return o;
+fail:
+    free(o); free(cd); free(mp);
+    return NULL;
+}
+/* 'X' 節のとおりに作る（1 LBX、3 zip）。元の大きさ・CRC が合わなければ作らない */
+static uint8_t *build_file(const uint8_t *x, uint8_t *b, uint32_t n, uint32_t *outn)
+{
+    uint32_t kind = *(const uint32_t*)(x + 16), size = *(const uint32_t*)(x + 20), crc = *(const uint32_t*)(x + 24);
+    uint32_t cnt = *(const uint32_t*)(x + 28);
+    const uint8_t *p = x + 32;
+    if (size != n || crc32(b, n) != crc) return NULL;
+    if (kind == 1) return lbx_apply(&p, cnt, b, n, outn);
+    if (kind == 3) return zip_apply(p, cnt, b, n, outn);
+    return NULL;
 }
 
 /* ------------------------------------------------------------ ファイルの差し替え（_wfopen） */
@@ -240,6 +545,9 @@ static FILE *__cdecl hook_wfopen(const wchar_t *name, const wchar_t *mode)
 {
     const wchar_t *pp;
     FILE *f;
+#ifdef BAAJP_TEST
+    if (name && g_logon > 1) dbg("wfopen %S (%S)\n", name, mode ? mode : L"");
+#endif
     if (!name || !mode || wcschr(mode, L'w') || wcschr(mode, L'a') || wcschr(mode, L'+')) return real_wfopen(name, mode);
     EnterCriticalSection(&g_cs);
     pp = patched_path(name);
@@ -247,6 +555,24 @@ static FILE *__cdecl hook_wfopen(const wchar_t *name, const wchar_t *mode)
     LeaveCriticalSection(&g_cs);
     if (pp && g_logon > 1) dbg("open %S -> %S\n", name, pp);
     return f ? f : real_wfopen(name, mode);
+}
+/* miniz（パッケージの zip を読む）は _wfopen_s で開く */
+typedef errno_t (__cdecl *wfopen_s_t)(FILE **, const wchar_t *, const wchar_t *);
+static wfopen_s_t real_wfopen_s;
+static errno_t __cdecl hook_wfopen_s(FILE **pf, const wchar_t *name, const wchar_t *mode)
+{
+    const wchar_t *pp;
+    errno_t r;
+#ifdef BAAJP_TEST
+    if (name && g_logon > 1) dbg("wfopen_s %S (%S)\n", name, mode ? mode : L"");
+#endif
+    if (!pf || !name || !mode || wcschr(mode, L'w') || wcschr(mode, L'a') || wcschr(mode, L'+')) return real_wfopen_s(pf, name, mode);
+    EnterCriticalSection(&g_cs);
+    pp = patched_path(name);
+    r = pp ? real_wfopen_s(pf, pp, mode) : -1;
+    LeaveCriticalSection(&g_cs);
+    if (pp && g_logon > 1) dbg("open_s %S -> %S\n", name, pp);
+    return r == 0 ? r : real_wfopen_s(pf, name, mode);
 }
 
 /* ------------------------------------------------------------ antares.dll の中を探す */
@@ -1041,6 +1367,7 @@ static void init(HMODULE self)
     if (!locate()) return;
     InitializeCriticalSection(&g_cs);
     if (!hook_iat((HMODULE)g_base, "_wfopen", (void*)hook_wfopen, (void**)&real_wfopen)) { dbg("_wfopen import not found\n"); return; }
+    if (!hook_iat((HMODULE)g_base, "_wfopen_s", (void*)hook_wfopen_s, (void**)&real_wfopen_s)) dbg("_wfopen_s import not found\n");
     patch_width_loops();
 #ifdef BAAJP_TEST
     AddVectoredExceptionHandler(1, veh);

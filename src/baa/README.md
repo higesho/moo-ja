@@ -6,6 +6,7 @@ version.dll は元のゲームの画面の文と字を日本語にし（マス�
 
 ## 組み立て方
 1. マスター・オブ・オリオン2 日本語化パッチの `tools/make_patch.py` で build/patch.bin を作る
+   （Battle at Antares の `data/mods` の改造のパッケージの文も、ここで日本語にする。場所は環境変数 `BAA_MODS` で変えられる）
 2. `src\build.bat` で build/baa/version.dll を作る（DLL のフックに MinHook を使う。`src/minhook` に置く）
 3. `python tools/merge_ui.py` で Antares UI の訳の表を作り、`python tools/pkg.py` でパッケージを作る
 

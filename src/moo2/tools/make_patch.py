@@ -77,7 +77,7 @@ class Builder:
         """id の訳 → バイト列（無ければ None）。cap = バイト数の上限（None = なし）
         英文が元の版と違うとき（ファンパッチ 1.51 の LBX）は、英文で訳を引く"""
         en = tok(orig)
-        if self.srcen.get(id_, en) == en: t = self.tr.get(id_)
+        if self.srcen.get(id_) == en: t = self.tr.get(id_)
         else: t = self.by_en.get(en)
         if t is None:
             if self.test and is_text(orig): t = '日' + orig.decode('latin1')
@@ -187,6 +187,8 @@ class Builder:
             orig = bytes(L.img[1][va - 0x178000:]).split(b'\0')[0]
             j = self.jp('EX:%x' % va, orig, None)
             if j is None or not orig: continue
+            # antares.dll では設定の変数名（ai antaran_fleet ship_limit offensive など）と同じ文字列なので変えない
+            if orig in (b'defensive', b'offensive'): continue
             out.append(struct.pack('<HH', len(orig), len(j)) + orig + j)
         return struct.pack('<I', len(out)) + b''.join(out)
 
@@ -315,7 +317,14 @@ def main():
     tr150 = load150()
     by_en.update(tr150)
     cfgtr = cfg_tr(by_en)
+    # Battle at Antares の改造のパッケージだけにある文の訳 {英文: 訳}
+    p = os.path.join(ROOT, 'text', 'baa_mods.json')
+    trbaa = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
+    for k, v in trbaa.items(): by_en.setdefault(k, v)
+    p = os.path.join(ROOT, 'text', 'cfg150.json')
+    cfgfix = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
     alltext = [untok(v) for v in list(tr.values()) + list(tr150.values())] + [x[2] for x in load_ext150()] + list(cfgtr.values())
+    alltext += [untok(v) for v in list(trbaa.values()) + list(cfgfix.values())] + ['ターン／']
     if test: alltext.append('日')
     enc = Encoder.make(alltext)
     B = Builder(tr, enc, test, srcen, by_en)
@@ -372,6 +381,9 @@ def main():
         xops += ext150_ops(xd, enc)
         out.append(file_sect('ORION150.EXE', 0, xd, xops))
     out += cfg_sects(cfgtr, enc)
+    import baa_mods
+    out += baa_mods.sections(B, byfile, lambda s: cfgfix.get(s) or by_en.get(s), base_imgs,
+                             os.path.join(ROOT, 'build', 'baa', 'mods_missing.txt'))
     blob = b'MO2J' + struct.pack('<I', len(out)) + b''.join(out)
     os.makedirs(os.path.join(ROOT, 'build'), exist_ok=True)
     open(os.path.join(ROOT, 'build', 'patch.bin'), 'wb').write(blob)
