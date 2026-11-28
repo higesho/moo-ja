@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>マスター・オブ・オリオン 日本語化パッチ — マスター・オブ・オリオン シリーズ 日本語化プロジェクト</title>
+<meta name="description" content="Steam 版 Master of Orion 1 を日本語で遊べるようにする、非公式のファンメイド日本語化パッチ。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="マスター・オブ・オリオン 日本語化パッチ">
+<meta property="og:description" content="Steam 版 Master of Orion 1 を日本語で遊べるようにする、非公式のファンメイド日本語化パッチ。">
+<meta property="og:url" content="https://higesho.github.io/moo-ja/moo1/">
+<meta property="og:image" content="https://higesho.github.io/moo-ja/moo1/img/starmap.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="jpn" id="jpn"><div class="jpn-band"><a class="jpn-home" href="https://higesho.github.io/ja/">日本語化プロジェクト</a></div></header>
+<script src="https://higesho.github.io/ja/nav.js"></script>
+
+<main class="band">
+<section class="hero">
+<p class="sub">Master of Orion</p>
+<h1>マスター・オブ・オリオン 日本語化パッチ</h1>
+<p class="tag">Steam 版の「Master of Orion 1」を日本語で遊べるようにする、非公式のファンメイド日本語化パッチです。
+メニューや星図の画面、艦船の設計、艦隊、惑星、技術の研究、外交と出来事、ヘルプやマスターの助言まで、ゲームの中の文章を日本語にしています。
+DOSBox の 2 倍の拡大画面を使い、日本語を読みやすい 16 ドットの字で表示します。
+DOSBox のフォルダにファイルをひとつ置くだけで日本語になり、消せば英語に戻ります。</p>
+<p><a class="dl" href="https://github.com/higesho/moo-ja/releases/tag/moo1-v1.0">ダウンロード（GitHub）</a></p>
+</section>
+
+<div class="text">
+<h2>どんなゲーム？</h2>
+<p>マスター・オブ・オリオンは、1993年にシムテックが開発し、マイクロプローズが発売した宇宙の戦略ゲームです。
+探検（eXplore）・拡張（eXpand）・開発（eXploit）・殲滅（eXterminate）の「4X」と呼ばれるジャンルを形作った作品として知られています。</p>
+<p>プレイヤーは、人類（ヒューマン）や猫の種族ルシャン、昆虫の種族クラコンなど、得意なことの違う 10 の種族からひとつを選び、その皇帝になります。
+母星から偵察艦と植民船を送り出して星々を探り、住める惑星に植民し、生産を艦船・防衛・産業・環境・技術に割り振って帝国を育てます。</p>
+<p>研究で手に入れた兵器や装置を組み合わせて自分で艦船を設計し、ほかの種族とは条約を結んだり、スパイを送ったり、戦争をしたりします。
+銀河評議会の選挙で銀河の最高君主に選ばれるか、ほかの種族をすべて倒せば勝利です。</p>
+</div>
+
+<h2>画面</h2>
+<div class="shots">
+  <figure><img src="img/title.png" alt="タイトル画面のメニュー" loading="lazy"><figcaption>タイトル</figcaption></figure>
+  <figure><img src="img/starmap.png" alt="星図の画面" loading="lazy"><figcaption>星図の画面</figcaption></figure>
+  <figure><img src="img/help.png" alt="生産の比率を説明するヘルプ" loading="lazy"><figcaption>ヘルプ</figcaption></figure>
+  <figure><img src="img/design.png" alt="艦船の設計の画面" loading="lazy"><figcaption>艦船の設計</figcaption></figure>
+  <figure><img src="img/tech.png" alt="技術の研究の画面" loading="lazy"><figcaption>技術の研究</figcaption></figure>
+</div>
+
+<div class="text">
+<h2>入れ方</h2>
+<ol>
+<li>ダウンロードした <code>MOO1_JP.zip</code> の中の <code>winmm.dll</code> を、ゲームのフォルダの中の <code>DOSBOX</code> フォルダ（<code>DOSBox.exe</code> があるフォルダ）に置きます。ゲームのフォルダは、Steam のライブラリでゲームを右クリックし、「管理」→「ローカルファイルを閲覧」で開けます。</li>
+<li>いつもどおり Steam から起動します。</li>
+</ol>
+<p>ゲームのファイルは書き換えません。日本語化に使うファイル（日本語の文章のデータと、EXE に手を入れたコピー）は <code>%LOCALAPPDATA%\MOO1_JP</code> に作られます。</p>
+
+<h2>外し方</h2>
+<ul>
+<li><code>DOSBOX</code> フォルダから <code>winmm.dll</code> を消します。</li>
+</ul>
+<p>セーブデータは英語版と共通です。</p>
+
+<h2>字の大きさと DOSBox の設定</h2>
+<p>DOSBox の 2 倍の拡大を使い、日本語を 16 ドットの字で表示します（枠に入らないところは 14 ドット、行の間が狭いところは 14・12 ドット）。
+そのため DOSBox の設定を次のように変えて読み込みます。設定ファイルそのものは書き換えず、<code>%LOCALAPPDATA%\MOO1_JP</code> に作ったコピーを読ませます。</p>
+<ul>
+<li>拡大（scaler）は 2 倍のものに置き換えます（none → normal2x、hq3x → hq2x、tv3x → tv2x など）。</li>
+<li>縦横比の補正（aspect）は切ります。ただし normal2x で output が overlay か opengl のときはそのままです。</li>
+</ul>
+<p>Steam 版の最初の設定（全画面、overlay、normal2x）では何も変わりません。</p>
+
+<h2>キー操作</h2>
+<p>ボタンの文字は日本語になりましたが、キーは英語版と同じです。</p>
+<ul>
+<li>タイトル: C ゲーム再開 / L ロード / N 新規開始 / Q 終了</li>
+<li>星図: G ゲーム / D 設計 / F 艦隊 / M 地図 / R 種族 / P 惑星 / T 技術 / N ターン終了</li>
+<li>ゲームのメニュー: S セーブ / L ロード / Q 終了 / I 無音 / F 効果音のみ / M 音楽</li>
+</ul>
+
+<h2>遊ぶときの注意</h2>
+<ul>
+<li>ゲームの途中で、マニュアルを見て艦の種類を答えるコピープロテクトの画面が出ますが、Steam 版ではメーカーの手で外されていて、どれを選んでもそのまま続けられます。</li>
+<li>星の名前、皇帝の名前、艦の名前、自分で付けたセーブの名前は英語のままです。名前は英字で入力します。</li>
+<li>Steam 版に付いている DOSBox（0.74）に合わせてあります。GOG 版の DOSBox（0.74-2）でも動きます。中身が違うときは日本語化せずに英語のまま動きます。</li>
+<li>ほかの改造のうち、<code>DOSBOX</code> フォルダに <code>winmm.dll</code> を置くものとは同時に使えません。</li>
+</ul>
+
+<h2>更新履歴</h2>
+<ul>
+<li>v1.0（2026-11-28）: 最初の版</li>
+</ul>
+
+<h2>ご意見・誤訳の報告</h2>
+<p>誤訳や不自然な訳に気づいたら、<a href="https://github.com/higesho/moo-ja/issues">GitHub の Issues</a> で教えてください。</p>
+
+<h2>クレジット</h2>
+<ul>
+<li>日本語の表示に、東雲フォント 16・14・12 ドット（パブリックドメイン）と、美咲フォント・k8x12（門真なむ、自由に利用・再配布可）を使っています。</li>
+<li>用語は日本のファンのブログとマスターオブオリオン日本語ウィキの表記に合わせています。</li>
+<li>このパッチの使用は自己責任でお願いします。</li>
+<li>配布物には原作のプログラムやデータは入っていません。</li>
+</ul>
+</div>
+</main>
+
+<footer class="foot"><div class="band">
+  <p>非公式のファン翻訳です。開発元・販売元とは関係ありません。</p>
+  <p>ゲームの名前・画像・文章の権利は原作の権利者にあります。</p>
+</div></footer>
+</body>
+</html>
