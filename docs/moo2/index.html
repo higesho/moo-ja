@@ -86,7 +86,7 @@ DOSBox のフォルダにファイルをひとつ置くだけで日本語にな�
 Windows・Linux・Mac 版があり、遊ぶには元のゲーム（Steam 版や GOG 版の Master of Orion 2）が必要です。</p>
 <p>Battle at Antares 用の日本語化パッチ（<code>BAA_JP.zip</code>）は、このページのパッチと同じ訳で、新しい画面のボタンやお知らせ、やることの一覧から、研究・銀河のニュース・評議会・外交・技術の説明・ヘルプまで日本語にします。
 v1.50 の改造（Basic）や ICE、VDC などのパッケージを使っているときも、それらが書き換えた文を日本語にします。</p>
-<p><a class="dl" href="https://github.com/higesho/moo-ja/releases/tag/baa-v1.1">Battle at Antares 用のダウンロード（GitHub）</a></p>
+<p><a class="dl" href="https://github.com/higesho/moo-ja/releases/tag/baa-v1.2">Battle at Antares 用のダウンロード（GitHub）</a></p>
 </div>
 
 <div class="shots free">
@@ -110,22 +110,23 @@ v1.50 の改造（Basic）や ICE、VDC などのパッケージを使ってい�
 <h3>日本語化パッチの入れ方</h3>
 <ol>
 <li>ダウンロードした <code>BAA_JP.zip</code> の中身を、Battle at Antares のフォルダ（<code>antares-godot.exe</code> があるフォルダ）に、フォルダの形のままコピーします（<code>version.dll</code>、<code>data\hestrngs.json5</code>、<code>data\mods\japanese.zip</code>）。</li>
-<li><code>antares-launcher.exe</code> を起動し、「Packages」のタブで「Japanese」に印を付けます。<code>datantares.cfg</code> に <code>enable japanese;</code> の行を足しても同じです。</li>
+<li><code>antares-launcher.exe</code> を起動し、「Packages」のタブで「Japanese」に印を付けます。<code>data\antares.cfg</code> に <code>enable japanese;</code> の行を足しても同じです。</li>
 <li>「Play」で起動します。最初の起動では日本語のデータを作るので、少し時間がかかります。</li>
 </ol>
-<p>ゲームのファイルは書き換えません。日本語化に使うファイルは <code>%LOCALAPPDATA%\MOO2_JPaa</code> に作られます。
+<p>ゲームのファイルは書き換えません。日本語化に使うファイルは <code>%LOCALAPPDATA%\MOO2_JP\baa</code> に作られます。
 外すときは、Packages のタブで「Japanese」の印を外し、<code>version.dll</code>、<code>data\hestrngs.json5</code>、<code>data\mods\japanese.zip</code> を消します。</p>
 
 <h3>Battle at Antares で遊ぶときの注意</h3>
 <ul>
-<li>Battle at Antares 0.8.0（Windows 版）で確かめています。版が変わると、日本語にならない所が出ることがあります。Linux 版と Mac 版には使えません。</li>
+<li>Battle at Antares 0.8.1 と 0.8.0（Windows 版）で確かめています。版が変わると、日本語にならない所が出ることがあります。Linux 版と Mac 版には使えません。</li>
 <li>星の名前、皇帝の名前、艦の名前と艦の設計の名前、指導者の名前は英語のままです。</li>
 <li>ランチャー（<code>antares-launcher.exe</code>）の画面と、classic 版（<code>antares.exe</code>）は英語のままです。</li>
-<li>パッケージ（改造）は、Battle at Antares 0.8.0 に入っているもの（Basic、ICE、ICE-X、VDC-GM3、v1.20、v1.50i、Melee など）の文を日本語にします。パッケージが新しくなると、その文は英語に戻ります。</li>
+<li>パッケージ（改造）は、Battle at Antares 0.8.0 と 0.8.1 に入っているもの（Basic、ICE、ICE-X、VDC-GM3、v1.20、v1.50i、Melee など）の文を日本語にします。この先の版でパッケージが変わっても、技術や建物の名前などはそのまま日本語になりますが、書き換えられたヘルプなどは英語に戻ることがあります。</li>
 </ul>
 
 <h2>更新履歴</h2>
 <ul>
+<li>Battle at Antares 用 v1.2（2026-11-29）: Battle at Antares 0.8.1 に対応しました。0.8.1 で変わったパッケージ（Basic、v1.50i、VDC-GM3、Melee）の文も日本語にしました。ヘルプのマルチプレイ（オンライン・LAN）の説明など、残っていた英語の文を日本語にしました。パッケージの版が変わっても、変わらない所は日本語になるようにしました。</li>
 <li>Battle at Antares 用 v1.1（2026-11-29）: Basic（v1.50）、ICE、VDC-GM3、v1.20、v1.50i、Melee のパッケージが書き換えた文（ヘルプ、技術の名前と説明、出来事、指導者、星系の特別なものの説明など）を日本語にしました。ICE や VDC-GM3 などのパッケージを入れると、設定の読み込みで止まって起動できなかったのを直しました。タイトル画面の読み込んだパッケージの一覧で、日本語化のパッケージの名前が化けていたのを直しました。バナーの色を選ぶ画面の見出し、技術の一覧の「業績」「装備」、設定を読み込んだときの知らせを日本語にしました。</li>
 <li>Battle at Antares 用 v1.0（2026-11-29）: 最初の版</li>
 <li>v1.4（2026-11-29）: バナーの色を選ぶ画面の見出しを日本語にしました。艦の完成の知らせと、銀河評議会の票の表示の訳を直しました。</li>

@@ -183,12 +183,16 @@ class Builder:
         import extract
         L = le.LE()
         out = []
+        # antares.dll では設定の変数名（ai antaran_fleet ship_limit offensive など）と同じ文字列は変えない。
+        # baa/text/config_ids.txt = Battle at Antares の設定の名前の一覧（baa/tools/baa_update.py が作る）
+        skip = {b'defensive', b'offensive'}
+        p = os.path.join(ROOT, 'baa', 'text', 'config_ids.txt')
+        if os.path.exists(p): skip |= {w.encode() for w in open(p, encoding='utf-8').read().split()}
         for va in extract.EXE_IDS:
             orig = bytes(L.img[1][va - 0x178000:]).split(b'\0')[0]
             j = self.jp('EX:%x' % va, orig, None)
             if j is None or not orig: continue
-            # antares.dll では設定の変数名（ai antaran_fleet ship_limit offensive など）と同じ文字列なので変えない
-            if orig in (b'defensive', b'offensive'): continue
+            if orig in skip: continue
             out.append(struct.pack('<HH', len(orig), len(j)) + orig + j)
         return struct.pack('<I', len(out)) + b''.join(out)
 

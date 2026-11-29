@@ -27,7 +27,7 @@ def looks_ui(s):
     return True
 
 
-def main(root):
+def collect(root):
     found = {}
     for dp, dn, fns in os.walk(root):
         for fn in fns:
@@ -48,6 +48,11 @@ def main(root):
     out = []
     for s, w in sorted(found.items()):
         out.append({'en': s, 'fmt': 1 if re.search(r'%[-+0-9.]*[sdif]', s) else 0, 'where': sorted(w)[:6]})
+    return out
+
+
+def main(root):
+    out = collect(root)
     json.dump(out, open(OUT, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     print(len(out), 'strings,', sum(x['fmt'] for x in out), 'formats')
 

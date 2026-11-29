@@ -5,6 +5,7 @@
 import os, json, struct, collections
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 CHARSET = os.path.join(ROOT, 'build', 'charset.json')
+CODES = os.path.join(ROOT, 'text', 'codes.json')
 NCODE = (0xbf - 0x96 + 1) * 64
 ZW = b'\x1f'
 
@@ -96,7 +97,15 @@ class Encoder:
         for t in texts:
             for ch in norm(t):
                 if is_jp(ch): cnt[ch] += 1
-        chars = [c for c, n in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))]
+        # 字の番号は公開した版から変えない（セーブに入った日本語の名前などが化けないように）。
+        # text/codes.json = これまでの字の順。新しい字は後ろに足す（使わなくなった字も番号を残す）
+        fixed = json.load(open(CODES, encoding='utf-8')) if os.path.exists(CODES) else []
+        known = set(fixed)
+        new = [c for c, n in sorted(cnt.items(), key=lambda x: (-x[1], x[0])) if c not in known]
+        chars = fixed + new
+        if new or not fixed:
+            json.dump(chars, open(CODES, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
+            print('字の番号: %d 字を足した（全部で %d）' % (len(new), len(chars)))
         os.makedirs(os.path.dirname(CHARSET), exist_ok=True)
         json.dump(chars, open(CHARSET, 'w', encoding='utf-8'), ensure_ascii=False)
         return Encoder(chars)

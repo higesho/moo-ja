@@ -232,6 +232,65 @@ static uint8_t *splice_apply(const uint8_t **pp, uint32_t cnt, const uint8_t *b,
     *outn = q;
     return o;
 }
+/* 文のファイルの "英文" を "訳" に置き換える（中身が版で変わっても効く）。手: u16 英文の長さ, u16 訳の長さ, 英文, 訳
+   mode 6: 設定 .cfg の name = "..." / name_plural = "..." / name: "..." / template: "..."
+   mode 7: 文の上書き .json5 の 番号: "..." */
+static int str_key_ok(const uint8_t *b, uint32_t q, int mode)
+{
+    int i = (int)q - 1, e, len, colon;
+    const uint8_t *id;
+    while (i >= 0 && (b[i] == ' ' || b[i] == '\t')) i--;
+    if (i < 0 || (b[i] != ':' && (mode == 7 || b[i] != '='))) return 0;
+    colon = b[i] == ':';
+    i--;
+    while (i >= 0 && (b[i] == ' ' || b[i] == '\t')) i--;
+    if (mode == 7) {                                    /* 12: "..." と "12": "..." */
+        if (i >= 1 && b[i] == '"') i--;
+        return i >= 0 && b[i] >= '0' && b[i] <= '9';
+    }
+    e = i + 1;
+    while (i >= 0 && ((b[i] >= 'a' && b[i] <= 'z') || (b[i] >= 'A' && b[i] <= 'Z') || (b[i] >= '0' && b[i] <= '9') || b[i] == '_')) i--;
+    id = b + i + 1; len = e - (i + 1);
+    if (len == 4 && !memcmp(id, "name", 4)) return 1;
+    if (len == 11 && !memcmp(id, "name_plural", 11)) return 1;
+    return colon && len == 8 && !memcmp(id, "template", 8);
+}
+static uint8_t *str_apply(const uint8_t *ops, uint32_t cnt, int mode, const uint8_t *b, uint32_t n, uint32_t *outn)
+{
+    const uint8_t **pr = (const uint8_t**)malloc((cnt ? cnt : 1) * sizeof *pr), *r = ops;
+    uint32_t i, k, j, q = 0, cap = n + 4096, hits = 0;
+    uint8_t *o = (uint8_t*)malloc(cap);
+    for (k = 0; k < cnt; k++) { pr[k] = r; r += 4 + *(const uint16_t*)r + *(const uint16_t*)(r + 2); }
+    for (i = 0; i < n; ) {
+        const uint8_t *hit = NULL;
+        if (b[i] == '"') {
+            for (j = i + 1; j < n && b[j] != '"' && b[j] != '\n'; j++) if (b[j] == '\\') j++;
+            if (j < n && b[j] == '"') {
+                uint32_t el = j - i - 1;
+                if (str_key_ok(b, i, mode))
+                    for (k = 0; k < cnt; k++)
+                        if (*(const uint16_t*)pr[k] == el && !memcmp(pr[k] + 4, b + i + 1, el)) { hit = pr[k]; break; }
+                if (hit) {
+                    uint16_t jl = *(const uint16_t*)(hit + 2);
+                    if (q + jl + 2 > cap) { cap = (q + jl + 2) * 2; o = (uint8_t*)realloc(o, cap); }
+                    o[q++] = '"'; memcpy(o + q, hit + 4 + el, jl); q += jl; o[q++] = '"';
+                    hits++;
+                } else {                                  /* 文はまるごと写す（中の " で迷わないように） */
+                    if (q + el + 2 > cap) { cap = (q + el + 2) * 2; o = (uint8_t*)realloc(o, cap); }
+                    memcpy(o + q, b + i, el + 2); q += el + 2;
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        if (q + 1 > cap) { cap *= 2; o = (uint8_t*)realloc(o, cap); }
+        o[q++] = b[i++];
+    }
+    free(pr);
+    if (!hits) { free(o); return NULL; }
+    *outn = q;
+    return o;
+}
 
 /* ---- deflate を戻す（zip の中のファイル用。RFC 1951） */
 typedef struct { const uint8_t *s; uint32_t sn, sp; uint32_t bb, bc; uint8_t *d; uint32_t dn, dp; int err; } inf_t;
@@ -359,8 +418,9 @@ static int inflate_raw(const uint8_t *s, uint32_t sn, uint8_t *d, uint32_t dn)
 }
 
 /* ---- zip（Battle at Antares の改造のパッケージ）: 手を入れる中のファイルだけ置き換え（無圧縮で）、ほかはそのまま写す
-   手の並び: u16 名前の長さ, u8 種類（1 LBX / 2 文の差し替え / 4 LBX の 1 項目 / 5 中身を置き換え）, u8 0,
-             u32 元の中身の CRC, u32 手の数（5 のときは中身のバイト数）, 名前, 手 */
+   手の並び: u16 名前の長さ, u8 種類（1 LBX / 2 文の差し替え / 4 LBX の 1 項目 / 5 中身を置き換え /
+             6 設定の名前の置き換え / 7 文の上書きの置き換え）, u8 0,
+             u32 元の中身の CRC（0 = 問わない）, u32 手の数（5 のときは中身のバイト数）, 名前, 手 */
 static void w16(uint8_t *p, uint16_t v) { memcpy(p, &v, 2); }
 static void w32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
 static uint8_t *zip_apply(const uint8_t *p, uint32_t cnt, const uint8_t *b, uint32_t n, uint32_t *outn)
@@ -390,6 +450,7 @@ static uint8_t *zip_apply(const uint8_t *p, uint32_t cnt, const uint8_t *b, uint
             mp[k] = r;
             r += 12 + nl;
             if (mk == 5) r += c;
+            else if (mk == 6 || mk == 7) for (j = 0; j < c; j++) r += 4 + *(const uint16_t*)r + *(const uint16_t*)(r + 2);
             else for (j = 0; j < c; j++) { uint8_t op = r[0]; uint32_t len = *(const uint32_t*)(r + 8); r += 12 + (op == 1 ? 0 : len); }
         }
     }
@@ -413,9 +474,13 @@ static uint8_t *zip_apply(const uint8_t *p, uint32_t cnt, const uint8_t *b, uint
             dataoff = lo + 30 + lnl + lxl;
             if (dataoff + cs > n) goto fail;
             data = b + dataoff;
+            /* 同じ名前で CRC の合うもの。無ければ CRC を問わない手（CRC 0: 文の置き換え） */
             for (k = 0; k < cnt; k++) {
                 uint16_t mnl = *(const uint16_t*)mp[k];
-                if (mnl == nl && !memcmp(mp[k] + 12, name, nl) && *(const uint32_t*)(mp[k] + 4) == crc) { m = mp[k]; break; }
+                uint32_t mc0 = *(const uint32_t*)(mp[k] + 4);
+                if (mnl != nl || memcmp(mp[k] + 12, name, nl)) continue;
+                if (mc0 == crc) { m = mp[k]; break; }
+                if (mc0 == 0 && !m) m = mp[k];
             }
             if (m) {
                 uint8_t mk = m[2];
@@ -428,10 +493,11 @@ static uint8_t *zip_apply(const uint8_t *p, uint32_t cnt, const uint8_t *b, uint
                     else if (mk == 2) nb = splice_apply(&ops, mc, raw, us, &on);
                     else if (mk == 4) nb = raw_apply(&ops, mc, raw, us, &on);
                     else if (mk == 5) { nb = (uint8_t*)malloc(mc + 1); memcpy(nb, ops, mc); on = mc; }
+                    else if (mk == 6 || mk == 7) nb = str_apply(ops, mc, mk, raw, us, &on);
                 }
                 free(raw);
                 if (nb) { done++; data = nb; ds = on; wcrc = crc32(nb, on); wsz = on; method = 0; }
-                else dbg("zip: could not patch %.*s\n", (int)nl, (const char*)name);
+                else if (mk < 6) dbg("zip: could not patch %.*s\n", (int)nl, (const char*)name);
             }
             if (!nb) { ds = cs; wcrc = crc; wsz = us; }
             /* 書く: ローカルの頭（データ記述子は使わない）＋中身 */
@@ -464,18 +530,21 @@ static uint8_t *zip_apply(const uint8_t *p, uint32_t cnt, const uint8_t *b, uint
     w32(o + q + cq + 12, cq); w32(o + q + cq + 16, q);
     *outn = q + cq + 22;
     free(cd); free(mp);
-    dbg("zip: %d of %u files patched\n", done, cnt);
+    dbg("zip: %d files patched\n", done);
+    if (!done) { free(o); return NULL; }
     return o;
 fail:
     free(o); free(cd); free(mp);
     return NULL;
 }
-/* 'X' 節のとおりに作る（1 LBX、3 zip）。元の大きさ・CRC が合わなければ作らない */
+/* 'X' 節のとおりに作る（1 LBX、3 zip）。LBX は元の大きさ・CRC が合わなければ作らない。
+   zip は名前だけで当て、中のファイルごとに確かめる（パッケージの版が変わっても、変わらない中身と文の置き換えは効く） */
 static uint8_t *build_file(const uint8_t *x, uint8_t *b, uint32_t n, uint32_t *outn)
 {
     uint32_t kind = *(const uint32_t*)(x + 16), size = *(const uint32_t*)(x + 20), crc = *(const uint32_t*)(x + 24);
     uint32_t cnt = *(const uint32_t*)(x + 28);
     const uint8_t *p = x + 32;
+    if (kind == 3) return zip_apply(p, cnt, b, n, outn);
     if (size != n || crc32(b, n) != crc) return NULL;
     if (kind == 1) return lbx_apply(&p, cnt, b, n, outn);
     if (kind == 3) return zip_apply(p, cnt, b, n, outn);
@@ -528,7 +597,8 @@ static const wchar_t *patched_path(const wchar_t *orig)
     crc = crc32(b, n);
     for (i = 0; i < g_nfiles; i++) {
         const uint8_t *x = g_files[i];
-        if (_stricmp((const char*)x, name) || *(const uint32_t*)(x + 20) != n || *(const uint32_t*)(x + 24) != crc) continue;
+        if (_stricmp((const char*)x, name)) continue;
+        if (*(const uint32_t*)(x + 16) != 3 && (*(const uint32_t*)(x + 20) != n || *(const uint32_t*)(x + 24) != crc)) continue;
         _snwprintf(m->to, MAX_PATH, L"%s\\%08X_%08X_%S", g_dirw, g_blob_crc, crc, (const char*)x);
         if (GetFileAttributesW(m->to) != INVALID_FILE_ATTRIBUTES) { free(b); return m->to; }
         o = build_file(x, b, n, &on);
