@@ -1,5 +1,5 @@
 # build/patch.bin（winmm.dll に入れるデータ）を作る
-#  python tools/make_patch.py [test]   test: 訳の無い文の頭に「日」を付ける（どこに出る文か見るため）
+#  python tools/make_patch.py [test] [moo2]   moo2: Battle at Antares の改造の文を入れない。test: 訳の無い文の頭に「日」を付ける（どこに出る文か見るため）
 import sys, os, json, struct, zlib, re, collections
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -382,8 +382,9 @@ def main():
         out.append(file_sect('ORION150.EXE', 0, xd, xops))
     out += cfg_sects(cfgtr, enc)
     import baa_mods
-    out += baa_mods.sections(B, byfile, lambda s: cfgfix.get(s) or by_en.get(s), base_imgs,
-                             os.path.join(ROOT, 'build', 'baa', 'mods_missing.txt'))
+    if 'moo2' not in sys.argv[1:]:     # moo2: マスター・オブ・オリオン2 だけの配布物（Battle at Antares の改造の文を入れない）
+        out += baa_mods.sections(B, byfile, lambda s: cfgfix.get(s) or by_en.get(s), base_imgs,
+                                 os.path.join(ROOT, 'build', 'baa', 'mods_missing.txt'))
     blob = b'MO2J' + struct.pack('<I', len(out)) + b''.join(out)
     os.makedirs(os.path.join(ROOT, 'build'), exist_ok=True)
     open(os.path.join(ROOT, 'build', 'patch.bin'), 'wb').write(blob)
