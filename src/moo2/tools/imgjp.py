@@ -238,6 +238,23 @@ def redraw(frames, it, w, h, pal):
                 if c == T: continue
                 for x in range(ex0, ex1):
                     if fr[y][x] != T: fr[y][x] = c
+        elif fill == 'rowt':
+            # 行ごとに、字の色（textc）でない一番多い色（透明も）で塗る（透明な行と色の行が交互の地）
+            for y in range(ty0, ty1):
+                c = mode([fr[y][x] for x in range(ex0, ex1) if fr[y][x] not in it['textc']])
+                for x in range(ex0, ex1): fr[y][x] = c
+        elif fill == 'tile':
+            # 模様の地: 字の左の tile 列ぶんの模様を横に繰り返して写す
+            src = [x for x in range(max(0, ex0 - it.get('tile', 30)), ex0)]
+            for y in range(ty0, ty1):
+                for i, x in enumerate(range(ex0, ex1)):
+                    if fr[y][x] != T and fr[y][src[i % len(src)]] != T: fr[y][x] = fr[y][src[i % len(src)]]
+        elif fill == 'left':
+            # 行ごとに縞の地: 字の左の点の色で行を塗る
+            for y in range(ty0, ty1):
+                c = fr[y][ex0 - 1]
+                for x in range(ex0, ex1):
+                    if fr[y][x] != T: fr[y][x] = c
         elif fill == 'clear':
             # 地が透明の字だけの絵: 字の点を全部透明にする
             for y in range(h):
@@ -278,6 +295,7 @@ def redraw(frames, it, w, h, pal):
             many = [c for c in allc if allc[c] >= 0.05 * sum(allc.values())]
             shadow = min(many, key=lambda c: lum(pal, c))
             if shadow in rowcol.values(): shadow = None
+        drawn = {}
         for li, line in enumerate(lines):
             g2 = it.get('gap', 0)
             lw = text_width(line, size, g2, bold)
@@ -305,11 +323,21 @@ def redraw(frames, it, w, h, pal):
                         if not bits & (0x80000000 >> k): continue
                         for bx in ((0, 1) if bold else (0,)):
                             x = xx + k + bx
-                            if 0 <= x < w and (fr[y][x] != T or fill == 'clear'):
+                            if 0 <= x < w and (fr[y][x] != T or fill in ('clear', 'rowt')):
+                                if it.get('outline') is not None: drawn[(x, y)] = col; continue
                                 if shadow is not None and x + 1 < w and y + 1 < h and fr[y + 1][x + 1] != col:
                                     fr[y + 1][x + 1] = shadow
                                 fr[y][x] = col
                 xx += adv + g2
+        if drawn:
+            # 縁取り（8 方向）。そのあと字
+            for (x, y) in drawn:
+                for ddx in (-1, 0, 1):
+                    for ddy in (-1, 0, 1):
+                        q = (x + ddx, y + ddy)
+                        if q not in drawn and 0 <= q[0] < w and 0 <= q[1] < h and fr[q[1]][q[0]] != T:
+                            fr[q[1]][q[0]] = it['outline']
+            for (x, y), col in drawn.items(): fr[y][x] = col
 
 
 def draw_text(fr, it, w, h, size, bold, rowcol, cx, cy, maxw, clear=False):
@@ -551,8 +579,8 @@ def build(preview=False, only=None, src=None, spec=None, tag=''):
             z = 3 if H['w'] <= 200 else 2 if H['w'] <= 320 else 1
             nfr = len(frames)
             W = Image.new('RGB', ((H['w'] * z + 4) * nfr, (H['h'] * z + 4) * 2), (255, 0, 255))
-            for row, src in enumerate((orig, frames)):
-                for f, fr in enumerate(src):
+            for row, srcf in enumerate((orig, frames)):
+                for f, fr in enumerate(srcf):
                     im = Image.new('RGB', (H['w'], H['h']))
                     im.putdata([(255, 0, 255) if c == T else pal[c] for r in fr for c in r])
                     W.paste(im.resize((H['w'] * z, H['h'] * z), Image.NEAREST), (f * (H['w'] * z + 4), row * (H['h'] * z + 4)))
