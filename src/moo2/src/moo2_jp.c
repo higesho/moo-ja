@@ -27,11 +27,11 @@ static char g_dir[MAX_PATH];
 #define dbg(...) ((void)0)
 #else
 static FILE *g_log;
-static int g_logon;
+static int g_logon, g_quiet;
 static void dbg(const char *fmt, ...)
 {
     va_list ap;
-    if (!g_logon) return;
+    if (!g_logon || g_quiet) return;
     if (!g_log) {
         char p[MAX_PATH];
         wsprintfA(p, "%s\\log.txt", g_dir);
@@ -147,6 +147,10 @@ static const hfont *g_hf;
 static const uint8_t *g_files[MAXFILES];
 static int g_nfiles;
 static const uint8_t *g_strs, *g_strs150, *g_reps;
+#ifdef MO_REVIEW
+static const uint8_t *g_strs_en, *g_strs150_en;   /* 'E' 'F': 'S' 'T' の英語の版（同じ順・同じ指す所） */
+static volatile int g_lang;                       /* 0 日本語, 1 英語（F12 で切り替える） */
+#endif
 static int g_exe150;              /* 動いているのが ORION150.EXE（ファンパッチ 1.51） */
 #define IS_LEAD(c) ((c) >= 0x96 && (c) <= 0xbf)
 #define IS_TRAIL(c) ((c) >= 0xc0)
@@ -178,6 +182,10 @@ static int load_blob(HMODULE self)
         else if (t == 'H') g_hf = (const hfont*)d;
         else if (t == 'S') g_strs = d;
         else if (t == 'T') g_strs150 = d;
+#ifdef MO_REVIEW
+        else if (t == 'E') g_strs_en = d;
+        else if (t == 'F') g_strs150_en = d;
+#endif
         else if (t == 'R') g_reps = d;
         else if (t == 'X' && g_nfiles < MAXFILES) g_files[g_nfiles++] = d;
         p = d + len;
@@ -439,9 +447,8 @@ static int patch_code(uint32_t va, const uint8_t *orig, int n, int cb, int len)
 }
 
 /* 'S': 文をデータ領域の広げた所に書き、それを指す所を書き換える */
-static void apply_strings(void)
+static void apply_strings_sect(const uint8_t *p, int text, int point)
 {
-    const uint8_t *p = g_exe150 && g_strs150 ? g_strs150 : g_strs;
     uint32_t n, i, k, sites = 0;
     if (!p) return;
     n = *(const uint32_t*)p; p += 4;
@@ -449,14 +456,25 @@ static void apply_strings(void)
         uint32_t off = ((const uint32_t*)p)[0], len = ((const uint32_t*)p)[1], ns = ((const uint32_t*)p)[2];
         const uint32_t *site = (const uint32_t*)(p + 12);
         const uint8_t *s = p + 12 + ns * 4;
-        for (k = 0; k < len; k++) wb(g_o2 + off + k, s[k]);
-        for (k = 0; k < ns; k++) {      /* 指す所: 上位 1 ビットが立っていればデータ領域の中（番地は VA） */
+        if (text) for (k = 0; k < len; k++) wb(g_o2 + off + k, s[k]);
+        if (point) for (k = 0; k < ns; k++) {      /* 指す所: 上位 1 ビットが立っていればデータ領域の中（番地は VA） */
             uint32_t a = (site[k] & 0x80000000u) ? L2(site[k] & 0x7fffffffu) : L1(site[k]);
             wd(a, g_o2ptr + off); sites++;
         }
         p = s + ((len + 3) & ~3u);
     }
     dbg("strings: %u (%u sites)\n", n, sites);
+}
+static void apply_strings(void)
+{
+#ifdef MO_REVIEW
+    /* 検査用: 日本語と英語の両方を書き、今の言葉の方を指す */
+    const uint8_t *e = g_exe150 && g_strs150_en ? g_strs150_en : g_strs_en;
+    apply_strings_sect(g_exe150 && g_strs150 ? g_strs150 : g_strs, 1, !g_lang);
+    apply_strings_sect(e, 1, g_lang);
+#else
+    apply_strings_sect(g_exe150 && g_strs150 ? g_strs150 : g_strs, 1, 1);
+#endif
 }
 /* 'R': 命令の即値（バッファの位置と大きさ）を書き換える */
 static void apply_reps(void)
@@ -676,7 +694,11 @@ static const char *base_name(const char *p)
 }
 /* 開いたファイル（DOSBox が開く本当の場所）ごとに、差し替えるコピーの場所を覚えておく */
 #define MAXMEMO 256
-typedef struct { char path[MAX_PATH]; char out[MAX_PATH]; uint8_t ok, exe, exe150; } memo_t;
+typedef struct { char path[MAX_PATH]; char out[MAX_PATH]; uint8_t ok, exe, exe150;
+#ifdef MO_REVIEW
+    uint8_t has_en; char jp[MAX_PATH]; char en[MAX_PATH];   /* 検査用: 日本語・英語の版（out は今の言葉の版を写したもの） */
+#endif
+} memo_t;
 static memo_t g_memo[MAXMEMO];
 static int g_nmemo;
 static const char *memo_use(const memo_t *m, char *buf, int *is_exe)
@@ -691,6 +713,9 @@ static const char *patched_path(const char *orig_path, char *buf, int *is_exe)
 {
     const char *bn = base_name(orig_path);
     const uint8_t *x = NULL;
+#ifdef MO_REVIEW
+    const uint8_t *xe = NULL;
+#endif
     uint32_t n, on, crc;
     uint8_t *b, *o;
     int i, any = 0;
@@ -703,8 +728,14 @@ static const char *patched_path(const char *orig_path, char *buf, int *is_exe)
     crc = crc32(b, n);
     for (i = 0; i < g_nfiles; i++) {
         const uint8_t *c = g_files[i];
-        if (!_stricmp(bn, (const char*)c) && *(const uint32_t*)(c + 20) == n && *(const uint32_t*)(c + 24) == crc) { x = c; break; }
+        if (!_stricmp(bn, (const char*)c) && *(const uint32_t*)(c + 20) == n && *(const uint32_t*)(c + 24) == crc && !(*(const uint32_t*)(c + 16) & 0x100)) { x = c; break; }
     }
+#ifdef MO_REVIEW
+    for (i = 0; i < g_nfiles; i++) {
+        const uint8_t *c = g_files[i];
+        if (!_stricmp(bn, (const char*)c) && *(const uint32_t*)(c + 20) == n && *(const uint32_t*)(c + 24) == crc && (*(const uint32_t*)(c + 16) & 0x100)) { xe = c; break; }
+    }
+#endif
     if (g_nmemo < MAXMEMO && lstrlenA(orig_path) < MAX_PATH) {
         m = &g_memo[g_nmemo++];
         memset(m, 0, sizeof *m);
@@ -714,6 +745,29 @@ static const char *patched_path(const char *orig_path, char *buf, int *is_exe)
     *is_exe = !_stricmp(bn, "ORION2.EXE") || !_stricmp(bn, "ORION150.EXE");
     if (*is_exe) g_exe150 = !_stricmp(bn, "ORION150.EXE");
     wsprintfA(buf, "%s\\%08X_%08X_%s", g_dir, g_blob_crc, crc, bn);
+#ifdef MO_REVIEW
+    if (xe && m) {   /* 日本語・英語の版を作り、今の言葉の方を DOSBox が開く場所に写す */
+        const uint8_t *xs[2]; char *dst[2]; int L;
+        xs[0] = x; xs[1] = xe; dst[0] = m->jp; dst[1] = m->en;
+        wsprintfA(m->jp, "%s\\%08X_%08X_J_%s", g_dir, g_blob_crc, crc, bn);
+        wsprintfA(m->en, "%s\\%08X_%08X_E_%s", g_dir, g_blob_crc, crc, bn);
+        free(b);
+        for (L = 0; L < 2; L++) {
+            if (GetFileAttributesA(dst[L]) != INVALID_FILE_ATTRIBUTES) continue;
+            b = read_all(orig_path, &n);
+            if (!b) return NULL;
+            o = build_file(xs[L], b, n, &on);
+            if (!o) { free(b); return NULL; }
+            if (!write_all(dst[L], o, on)) { free(o); return NULL; }
+            free(o);
+        }
+        if (!CopyFileA(g_lang ? m->en : m->jp, buf, FALSE)) return NULL;
+        lstrcpyA(m->out, buf);
+        m->ok = 1; m->has_en = 1;
+        dbg("built %s (jp/en)\n", buf);
+        return buf;
+    }
+#endif
     if (GetFileAttributesA(buf) == INVALID_FILE_ATTRIBUTES) {
         {   /* 前の版のパッチで作ったコピーは消す */
             char pat[MAX_PATH], old[MAX_PATH], cur[16];
@@ -790,6 +844,9 @@ static int hook_iat(void)
     return done;
 }
 
+#ifdef MO_REVIEW
+#include "review.inc"
+#endif
 static void init(HMODULE self)
 {
     char la[MAX_PATH];
@@ -813,6 +870,9 @@ static void init(HMODULE self)
     if (!real_fopen) return;
     if (!hook_iat()) { dbg("fopen import not found\n"); return; }
     g_enabled = 1;
+#ifdef MO_REVIEW
+    review_init();
+#endif
     dbg("MOO2 JP patch active (dosbox %s), blob %08X, %d files\n", g_b->name, g_blob_crc, g_nfiles);
 }
 

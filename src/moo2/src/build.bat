@@ -11,6 +11,15 @@ if "%1"=="test" (
   set DEF=/DMO_TEST
   set EXTRA=testio.c
 )
+rem review = F12 JP/EN switch build (make_patch.py with MO_REVIEW=1 first); review test adds the test harness
+if "%1"=="review" set O=..\build\review
+if "%1"=="review" set OUT=..\build\review\winmm.dll
+if "%1"=="review" set DEF=/DMO_REVIEW
+if "%1%2"=="reviewtest" set DEF=/DMO_REVIEW /DMO_TEST
+if "%1%2"=="reviewtest" set EXTRA=testio.c
+if "%1%2"=="reviewtest" set OUT=..\build\review\test\winmm.dll
+if "%1%2"=="reviewtest" set O=..\build\review\test
+if not exist ..\build\review mkdir ..\build\review
 if not exist ..\build mkdir ..\build
 if not exist %O% mkdir %O%
 if not exist ..\build\patch.bin echo.>..\build\patch.bin

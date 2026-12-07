@@ -3,6 +3,7 @@
 # 字形: 東雲 12/14/16（PD）と美咲ゴシック第2（8 ドット, OFL）。半角は k8x12 / 東雲 8x16 半角
 # こまが 2 つ以上の絵（ボタン）は、こま 1 以降が前のこまへの重ね描き（透明 = 前のまま）。重ねた後の絵を直し、こまごと全部を書く
 # 字の見つけ方: 行ごとに一番多い色を地とし、色の表で地と大きく違い、明暗が字の側（真ん中の列の多数）の点を字とする
+import struct
 import sys, os, collections
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -125,6 +126,16 @@ def redraw(frames, it, w, h, pal):
     thr = it.get('thr', 45)
     x0, y0, x1, y1 = rect
     box = it.get('box')
+    if it.get('fill_holes'):
+        # 原作の字が透明の穴になっているこま: 穴を同じ行のいちばん多い地の色で埋めてから描き直す
+        for f in fsel:
+            fr = frames[f]
+            for y in range(y0, y1):
+                vals = [fr[y][x] for x in range(x0, x1) if fr[y][x] != T]
+                if not vals: continue
+                c = mode(vals)
+                for x in range(x0, x1):
+                    if fr[y][x] == T: fr[y][x] = c
     if it.get('flat'):
         return redraw_flat(frames, it, w, h, pal, rect, fsel)
     if it.get('holes'):
@@ -541,6 +552,15 @@ def build(preview=False, only=None, src=None, spec=None, tag=''):
         e = cache[fn][ent]
         H = img.header(e)
         orig = compose(e)
+        # size: (幅, 高さ) 絵を右と下に透明で広げる（字を大きくしたいのに絵が小さいとき。ゲームは頭の幅と高さで描く）
+        grow = None
+        for it in items:
+            if 'size' in it:
+                gw, gh = max(H['w'], it['size'][0]), max(H['h'], it['size'][1])
+                if (gw, gh) != (H['w'], H['h']): grow = (gw, gh)
+        if grow:
+            orig = [[r + [T] * (grow[0] - len(r)) for r in f] + [[T] * grow[0] for _ in range(grow[1] - len(f))] for f in orig]
+            H = dict(H, w=grow[0], h=grow[1])
         frames = [[r[:] for r in f] for f in orig]
         pal = palette_for(fn, cache[fn], e)
         for it in items:
@@ -571,6 +591,7 @@ def build(preview=False, only=None, src=None, spec=None, tag=''):
                     full = sum(v != T for r in r1 for v in r) >= 0.9 * sum(v != T for r in r0 for v in r)
                 except Exception: full = True
             ne = img.encode(e, frames, delta=not full)
+            if grow: ne = struct.pack('<HH', *grow) + ne[4:]
         except AssertionError:
             print('!! delta conflict', fn, ent); raise
         assert compose(ne) == frames, (fn, ent)

@@ -50,7 +50,7 @@ static uint32_t g_blob_len, g_blob_crc;
 static const uint8_t *g_glyphs; static uint32_t g_nglyph;
 #define GLYPH_SIZE 92
 static const hfont *g_hf;
-#define MAXFILES 192
+#define MAXFILES 512
 static const uint8_t *g_files[MAXFILES];
 static int g_nfiles;
 static const uint16_t *g_uni; static uint32_t g_nuni;
@@ -541,7 +541,7 @@ fail:
    zip は名前だけで当て、中のファイルごとに確かめる（パッケージの版が変わっても、変わらない中身と文の置き換えは効く） */
 static uint8_t *build_file(const uint8_t *x, uint8_t *b, uint32_t n, uint32_t *outn)
 {
-    uint32_t kind = *(const uint32_t*)(x + 16), size = *(const uint32_t*)(x + 20), crc = *(const uint32_t*)(x + 24);
+    uint32_t kind = *(const uint32_t*)(x + 16) & 0xff, size = *(const uint32_t*)(x + 20), crc = *(const uint32_t*)(x + 24);
     uint32_t cnt = *(const uint32_t*)(x + 28);
     const uint8_t *p = x + 32;
     if (kind == 3) return zip_apply(p, cnt, b, n, outn);
@@ -556,7 +556,17 @@ typedef FILE *(__cdecl *wfopen_t)(const wchar_t *, const wchar_t *);
 static wfopen_t real_wfopen;
 static CRITICAL_SECTION g_cs;
 #define MAXMEMO 256
-typedef struct { wchar_t path[MAX_PATH]; FILETIME t; uint32_t size; wchar_t to[MAX_PATH]; } memo_t;
+typedef struct { wchar_t path[MAX_PATH]; FILETIME t; uint32_t size; wchar_t to[MAX_PATH];
+#ifdef BAAJP_REVIEW
+    wchar_t en[MAX_PATH];     /* 検査用の版: 英語の版のコピー（無ければ空） */
+#endif
+} memo_t;
+#ifdef BAAJP_REVIEW
+static volatile int g_lang;   /* 0 日本語, 1 英語 */
+#define LANG_PATH(m) (g_lang && (m)->en[0] ? (m)->en : (m)->to)
+#else
+#define LANG_PATH(m) ((m)->to)
+#endif
 static memo_t g_memo[MAXMEMO];
 static int g_nmemo;
 
@@ -566,6 +576,27 @@ static const wchar_t *base_name_w(const wchar_t *p)
     for (q = p; *q; q++) if (*q == L'\\' || *q == L'/' || *q == L':') b = q + 1;
     return b;
 }
+#ifdef BAAJP_REVIEW
+/* 検査用の版: 同じファイルの英語の版（'X' の種類に 0x100）があれば、そのコピーも作っておく */
+static void review_en_file(memo_t *m, const uint8_t *x, uint8_t *b, uint32_t n, uint32_t crc)
+{
+    int i;
+    for (i = 0; i < g_nfiles; i++) {
+        const uint8_t *e = g_files[i];
+        uint8_t *o;
+        uint32_t on = 0;
+        if (!(*(const uint32_t*)(e + 16) & 0x100) || _stricmp((const char*)e, (const char*)x) ||
+            *(const uint32_t*)(e + 20) != *(const uint32_t*)(x + 20) || *(const uint32_t*)(e + 24) != *(const uint32_t*)(x + 24)) continue;
+        _snwprintf(m->en, MAX_PATH, L"%s\\%08X_%08X_E_%S", g_dirw, g_blob_crc, crc, (const char*)x);
+        if (GetFileAttributesW(m->en) != INVALID_FILE_ATTRIBUTES) return;
+        o = build_file(e, b, n, &on);
+        if (o && write_all_w(m->en, o, on)) { dbg("built %S\n", m->en); free(o); return; }
+        free(o);
+        m->en[0] = 0;
+        return;
+    }
+}
+#endif
 /* 差し替えるコピーの場所（無ければ NULL）。初めてのものはここで作る */
 static const wchar_t *patched_path(const wchar_t *orig)
 {
@@ -587,22 +618,29 @@ static const wchar_t *patched_path(const wchar_t *orig)
     for (i = 0; i < g_nmemo; i++) {
         m = &g_memo[i];
         if (!_wcsicmp(m->path, orig) && m->size == fa.nFileSizeLow && !memcmp(&m->t, &fa.ftLastWriteTime, sizeof m->t))
-            return m->to[0] ? m->to : NULL;
+            return m->to[0] ? LANG_PATH(m) : NULL;
     }
     if (g_nmemo >= MAXMEMO || wcslen(orig) >= MAX_PATH) return NULL;
     m = &g_memo[g_nmemo++];
     wcscpy(m->path, orig); m->t = fa.ftLastWriteTime; m->size = fa.nFileSizeLow; m->to[0] = 0;
+#ifdef BAAJP_REVIEW
+    m->en[0] = 0;
+#endif
     b = read_all_w(orig, &n);
     if (!b) return NULL;
     crc = crc32(b, n);
     for (i = 0; i < g_nfiles; i++) {
         const uint8_t *x = g_files[i];
         if (_stricmp((const char*)x, name)) continue;
+        if (*(const uint32_t*)(x + 16) & 0x100) continue;     /* 検査用の版の英語の版 */
         if (*(const uint32_t*)(x + 16) != 3 && (*(const uint32_t*)(x + 20) != n || *(const uint32_t*)(x + 24) != crc)) continue;
         _snwprintf(m->to, MAX_PATH, L"%s\\%08X_%08X_%S", g_dirw, g_blob_crc, crc, (const char*)x);
-        if (GetFileAttributesW(m->to) != INVALID_FILE_ATTRIBUTES) { free(b); return m->to; }
+#ifdef BAAJP_REVIEW
+        review_en_file(m, x, b, n, crc);
+#endif
+        if (GetFileAttributesW(m->to) != INVALID_FILE_ATTRIBUTES) { free(b); return LANG_PATH(m); }
         o = build_file(x, b, n, &on);
-        if (o && write_all_w(m->to, o, on)) { dbg("built %S\n", m->to); free(o); free(b); return m->to; }
+        if (o && write_all_w(m->to, o, on)) { dbg("built %S\n", m->to); free(o); free(b); return LANG_PATH(m); }
         free(o);
         m->to[0] = 0;
         break;
@@ -1161,6 +1199,12 @@ static int table_entry(const uint8_t *str, size_t le)
     if (q >= end || q - (str + le) < 2 || ((q - str) & 7) != 0) return 0;
     return *q >= 0x20 && *q < 0x7f;
 }
+#ifdef BAAJP_REVIEW
+/* 検査用の版: 差し替えた所と、元の英文・訳の場所（F12 で向け直す） */
+#define NDS 32768
+static struct { uint8_t *site, *jp, *en; int kind; } g_ds[NDS];
+static int g_nds;
+#endif
 static void apply_dll_strings(void)
 {
     IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS*)(g_base + ((IMAGE_DOS_HEADER*)g_base)->e_lfanew);
@@ -1235,6 +1279,9 @@ static void apply_dll_strings(void)
                 }
             }
             for (; jp && i < j; i++) {
+#ifdef BAAJP_REVIEW
+                if (g_nds < NDS) { g_ds[g_nds].site = refs[i].site; g_ds[g_nds].kind = refs[i].kind; g_ds[g_nds].jp = jp; g_ds[g_nds].en = str; g_nds++; }
+#endif
                 if (refs[i].kind == 0) {
                     int32_t disp = (int32_t)(jp - (refs[i].site + 4));
                     wr(refs[i].site, &disp, 4);
@@ -1420,6 +1467,9 @@ static int mh(uint8_t *target, void *hook, void **orig)
     return target && MH_CreateHook(target, hook, orig) == MH_OK && MH_EnableHook(target) == MH_OK;
 }
 
+#ifdef BAAJP_REVIEW
+#include "review.inc"
+#endif
 static void init(HMODULE self)
 {
     char v[16];
@@ -1452,6 +1502,9 @@ static void init(HMODULE self)
     lib = (void*)GetProcAddress((HMODULE)g_base, "antares_library_init");
     if (!mh((uint8_t*)lib, (void*)h_libinit, (void**)&o_libinit)) dbg("library init hook failed\n");
     dbg("BaA JP patch active, blob %08X, %d files\n", g_blob_crc, g_nfiles);
+#ifdef BAAJP_REVIEW
+    review_init();
+#endif
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID res)

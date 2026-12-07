@@ -123,8 +123,8 @@ static void push_event(void)
         *(int16_t*)(e + 10) = (int16_t)(t == 7 ? g_shm->ev[3] : ny - g_ly);
         if (nx < 0) nx = 0;
         if (ny < 0) ny = 0;
-        if (nx > 639) nx = 639;
-        if (ny > 479) ny = 479;
+        if (nx > 4095) nx = 4095;
+        if (ny > 4095) ny = 4095;
         *(uint16_t*)(e + 4) = (uint16_t)nx;
         *(uint16_t*)(e + 6) = (uint16_t)ny;
         g_lx = nx; g_ly = ny;

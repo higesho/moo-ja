@@ -14,13 +14,71 @@ FONT_PLAN = [                # ゲームの字体 0-5（高さ 6, 9, 12, 13, 15,
 # 0 で区切った文の入れ物で、大きくなったらバッファを広げた所へ移すもの
 #  buf: 元のバッファ, size: 元の大きさ, buf_imms / size_imms / end_imms: 書き換える即値の番地, extra: (番地, 元, 新) のそのほかの書き換え
 RELOC = {
-    'ES': dict(buf=0x1a1370, size=0x5208, buf_imms=[0xcdf79], size_imms=[0xcdf74], end_imms=[0xce041], extra=[]),
+    # ES: バッファは 0x5208 だが、ゲームは 0x1a57e8（先頭から 0x4478）から後ろを別の用に使う。それを越えたら移す
+    'ES': dict(buf=0x1a1370, size=0x5208, limit=int(os.environ.get('MO_ES_LIMIT', '17528')), buf_imms=[0xcdf79], size_imms=[0xcdf74], end_imms=[0xce041], extra=[]),
     'HS': dict(buf=0x19341c, size=0x4074, buf_imms=[0x7a8d7, 0x7a8e6, 0x7a908, 0x7a9ab], size_imms=[0x7a8d2, 0x7a915, 0x7a928],
                end_imms=[], read_imm=0x7a868, extra=[(0x7a86d, 0x181, 0x400)]),
     # RSTRING0: 0xfecda で 0x1ab510 に 6500 バイト読み、0xdd4fd などが 0 を数えて文の位置を取る
     'RS': dict(buf=0x1ab510, size=0x1964, buf_imms=[0xfed00, 0xfed13], size_imms=[0xfecfb], end_imms=[], extra=[]),
 }
 DROP_AT_START = set(range(0x80, 0x96))     # 文の頭がこれだと、ゲームが頭の字を大文字にする（-20h）ので折り返しの印を前に置く
+
+
+# 検査用: MO_IDS=1 で、訳の頭に対訳表の番号 [ES:1] を付ける（build/taiyaku の表と同じ番号）
+# MO_REVIEW=1: 番号に加えて、英語の版も同じ並び・同じ大きさで作る（winmm.dll が F12 で日本語と英語を入れ替える）
+REVIEW = bool(os.environ.get('MO_REVIEW'))
+IDS = bool(os.environ.get('MO_IDS')) or REVIEW
+IDTAG = re.compile(r'^\[[A-Za-z0-9:]+\]')
+ID_FREE = {'HS', 'HL', 'HI', 'SD', 'TE', 'TX', 'MT', 'EV', 'CO', 'AN', 'DP'}   # 長い文（入れ物の大きさで切る）
+ID_LIM = {'JT', 'J2', 'KT', 'K1', 'BT', 'B2'}                               # 長さの上限があり、越えると落ちる
+ID_SKIP = {'ES:791',                                                        # (Auto Save) は 11 バイトまで
+           # セーブ・ロードの画面の枠の文（空き枠・既定の名前・星暦）は決まった大きさの欄に写すので、番号を付けるとあふれて
+           # 「Print only works on bitmaps」と出て落ちる
+           'HS:388', 'HS:203', 'HS:218', 'HS:202', 'HS:233'}
+
+
+def blen(s):
+    return len(re.sub(r'\{[0-9A-F]{2}\}', 'x', re.sub(r'[^\x00-\x7f]', 'xx', s)))
+
+
+def blen3(s):
+    """折り返しの印（日本語 1 字に 1 バイトまで）も数えた長さ"""
+    return blen(s) + sum(1 for c in s if ord(c) > 0x7f)
+
+
+def id_ok(grp, tagged, en, ja, lim=None):
+    # HS の短い文（月の名前、ON/OFF など）はゲームが決まった大きさの欄に写すことがある（セーブ画面の日付が崩れた）
+    if grp == 'HS' and len(IDTAG.sub('', tagged).strip()) < 13: return False
+    if grp in ID_FREE: return True
+    # ES・RS は表ごと広い所へ移せる。EX は文を新しい所に置く。短いボタンの字は省き、文らしいものにだけ付ける
+    # ES・RS・EX: 文（13 字以上）にだけ付ける。短いもの（種族名・皇帝の名前など）はゲームが決まった大きさの所へ写すことがある
+    if grp in ('ES', 'RS', 'EX') and len(IDTAG.sub('', tagged).strip()) >= 13: return True
+    if grp in ID_LIM: return blen3(tagged) < 98 and (lim is None or blen3(tagged) < lim - 1)
+    if grp in ('TN', 'RF', 'RL', 'CM'): return blen3(tagged) <= blen(en)   # 表の大きさを元の英語の版より大きくしない
+    return blen3(tagged) <= max(blen(en), blen3(ja))      # 短い文: 英語か今の訳より長くしない（入れ物があふれないように）
+
+
+def id_tags(src, tr):
+    import msglimits
+    inv = {g: f for f, g in msglimits.GRP.items()}
+    out, n = {}, 0
+    for e in src:
+        k = e['id']; v = tr.get(k)
+        if v is None: continue
+        out[k] = v
+        if not v or k in ID_SKIP or not any(ord(c) > 0x7f for c in v): continue   # 日本語の無い文（ファイル名など）には付けない
+        g, num = k.split(':')[:2]
+        if g in os.environ.get('MO_IDS_SKIP', '').split(','): continue
+        if g == 'ES' and os.environ.get('MO_IDS_ESR'):
+            rs_ = [tuple(map(int, r.split('-'))) for r in os.environ['MO_IDS_ESR'].split(',')]
+            if not any(a <= int(num) < b for a, b in rs_): continue
+        lim = msglimits.lim.get((inv[g], int(num) // 6)) if g in ID_LIM and num.isdigit() else None
+        t = '[%s]%s' % (k, v)
+        if id_ok(g, t, e['en'], v, lim): out[k] = t; n += 1
+    if os.environ.get('MO_ES_PAD'):      # 試験: ES の最後の文を長くする
+        out['ES:811'] = out.get('ES:811', '') + ' ' * int(os.environ['MO_ES_PAD'])
+    print('ids: %d of %d' % (n, len(tr)))
+    return out
 
 
 def sect(t, data):
@@ -34,6 +92,16 @@ def file_sect(name, kind, orig, ops):
     for op, en, off, b in ops:
         body += struct.pack('<BBHII', op, 0, en, off, len(b) if op != 1 else b) + (b if op != 1 else b'')
     return sect('X', body)
+
+
+def img_pair(path, ops):
+    """REVIEW: 絵の項目の日本語の版と元の絵（英語）を同じ大きさにそろえる（後ろに 0 を足す）→ (日本語の ops, 英語の ops)"""
+    ents = lbx.read(path)[2]
+    jo, eo = [], []
+    for op, ent, off, b in ops:
+        o = ents[ent]; L = max(len(o), len(b))
+        jo.append((op, ent, off, b + bytes(L - len(b)))); eo.append((op, ent, off, o + bytes(L - len(o))))
+    return jo, eo
 
 
 def font_ops():
@@ -72,6 +140,7 @@ class Builder:
         self.reps = []            # (va, old, new)
         self.pool = bytearray()   # データ領域の広げた所（POOL_BASE から）
         self.strs = []            # (off, bytes, sites)
+        self.notag = set()        # 検査用: 番号を外した文の id
 
     def jp(self, id_, orig, cap):
         """id の訳 → バイト列（無ければ None）。cap = バイト数の上限（None = なし）
@@ -83,12 +152,26 @@ class Builder:
             if self.test and is_text(orig): t = '日' + orig.decode('latin1')
             else: return None
         s = untok(t)
-        for wrap in (True, 'sparse', False):
-            b = self.enc.encode(s, wrap=wrap)
-            if b[:1] and b[0] in DROP_AT_START: b = ZW + b
-            if cap is None or len(b) <= cap: return b
+        if IDS and id_ in self.notag: s = IDTAG.sub('', s)
+        cands =[s, IDTAG.sub('', s)] if IDS and IDTAG.match(s) else [s]
+        for s in cands:
+            for wrap in (True, 'sparse', False):
+                b = self.enc.encode(s, wrap=wrap)
+                if b[:1] and b[0] in DROP_AT_START: b = ZW + b
+                if cap is None or len(b) <= cap: return b
         self.too_long.append((id_, cap, len(b), t))
         return b[:cap]
+
+    def pair(self, id_, orig, cap):
+        """検査用（REVIEW）: (日本語, 英語)。英語は元の文に日本語と同じ番号を付けたもの。番号が入らなければ両方から外す"""
+        j = self.jp(id_, orig, cap)
+        if j is None or not REVIEW: return j, None
+        e = orig
+        if j[:1] == b'[' and b']' in j:
+            e = j[:j.index(b']') + 1] + orig
+            if cap is not None and len(e) > cap:
+                self.notag.add(id_); j = self.jp(id_, orig, cap); e = orig
+        return j, e
 
     def alloc(self, n, align=16):
         while (POOL_BASE + len(self.pool)) % align: self.pool.append(0)
@@ -99,34 +182,51 @@ class Builder:
     def lbx_ops(self, fn, specs, path=None):
         d, t, ents, offs = lbx.read(path or fn)
         ops = []
+        self.last_en = ops_en = []     # REVIEW: 英語の版（ops と同じ並び・同じ大きさ）
         for spec in specs:
             key, _, kind, ent, arg, copies, note = spec
             items = entries_of(spec, ents)
             if kind == 'nul':
                 e = ents[ent]
                 head = e[:arg['start']]
-                body = bytearray()
-                for en, i, pos, size, b in items:
-                    j = self.jp(ident(spec, en, i), b, None)
-                    if j is not None and not j: j = b      # 空の文は作らない（0 が続くと区切りを読み飛ばすものがある）
-                    body += (j if j is not None else b) + b'\0'
+                # 検査用の番号: RS は表の大きさをゲームが調べるので、元の大きさを越える分は後ろから番号を外す
+                fixed = IDS and len(head) == 4 and key == 'RS'
+                while True:
+                    body = bytearray(); body_en = bytearray(); tagged = []
+                    for en, i, pos, size, b in items:
+                        j, ee = self.pair(ident(spec, en, i), b, None)
+                        if j is not None and not j: j = ee = b      # 空の文は作らない（0 が続くと区切りを読み飛ばすものがある）
+                        if IDS and j is not None and j[:1] == b'[': tagged.append(ident(spec, en, i))
+                        jj = j if j is not None else b
+                        if REVIEW:       # 日本語と英語を同じ長さにそろえる（短い方の後ろに幅 0 の 0x1F）
+                            e2 = ee if ee is not None else b
+                            L = max(len(jj), len(e2))
+                            jj = jj + ZW * (L - len(jj)); body_en += e2 + ZW * (L - len(e2)) + b'\0'
+                        body += jj + b'\0'
+                    tail = b'\0'.join(e[arg['start']:].split(b'\0')[len(items):])
+                    if not fixed or not tagged or len((body + tail).rstrip(b'\0')) + 1 <= struct.unpack_from('<HH', head)[1]: break
+                    self.notag.add(tagged[-1])
                 rest = e[arg['start']:].split(b'\0')[len(items):]
                 body += b'\0'.join(rest)
+                body_en += b'\0'.join(rest)
                 old = len(e) - arg['start']
                 if len(head) == 4:
                     cnt, rs = struct.unpack_from('<HH', head)
+                    if os.environ.get('MO_SIZES') and not self.dry: print('size %s: %d / %d' % (key, len(body.rstrip(b'\0')) + 1, rs))
                     need = len(body.rstrip(b'\0')) + 1
                     body = body.rstrip(b'\0') + b'\0'
+                    body_en = body_en[:len(body)]
                     if self.dry:
                         self.maxneed[key] = max(self.maxneed.get(key, 0), need)
                         self.maxnrs[key] = max(self.maxnrs.get(key, rs), len(body))
                         continue
                     # 版違いの LBX のどれでも入るように、いちばん大きいものに合わせる（書き換えは一度だけ）
                     need = max(need, self.maxneed.get(key, 0))
-                    if key in RELOC and need > RELOC[key]['size']:
+                    if key in RELOC and need > RELOC[key].get('limit', RELOC[key]['size']):
                         if key not in self.moved:
                             r = RELOC[key]
-                            newsize = (need + 0x400 + 15) & ~15
+                            # 表の大きさ（rs）より小さいとゲームが止まる。足りていれば rs のまま（Battle at Antares は元の大きさかを調べる）
+                            newsize = max((need + 0x400 + 15) & ~15, rs, self.maxnrs.get(key, 0))
                             off = self.alloc(newsize)
                             for a in r['buf_imms']: self.reps.append((a, 0x80000000 | (r['buf'] - 0x178000), 0x80000000 | off))
                             for a in r['size_imms']: self.reps.append((a, r['size'], newsize))
@@ -142,7 +242,10 @@ class Builder:
                     elif need > rs:
                         print('!! %s: %d > %d bytes (no room)' % (key, need, rs))
                     nrs = max(rs, len(body), self.maxnrs.get(key, 0))
+                    if self.moved.get(key): nrs = max(nrs, self.moved[key][1])   # 移したら表の大きさ = 新しいバッファの大きさ（ES は同じ数で両方を調べる）
                     body += bytes(nrs - len(body))
+                    body_en = bytes(body_en) + bytes(nrs - len(body_en))
+                    if REVIEW: ops_en.append((2, ent, 0, struct.pack('<HH', cnt, nrs) + body_en))
                     if key in RELOC and 'read_imm' in RELOC[key] and nrs != rs and ('read', key) not in self.moved:
                         self.reps.append((RELOC[key]['read_imm'], rs, nrs)); self.moved[('read', key)] = 1
                     ops.append((2, ent, 0, struct.pack('<HH', cnt, nrs) + bytes(body)))
@@ -153,11 +256,13 @@ class Builder:
                     if len(body) < old: body += bytes(old - len(body))
                     elif len(body) > old: print('%s: entry %d grows %d -> %d' % (key, ent, old, len(body)))
                     ops.append((2, ent, 0, head + bytes(body)))
+                    if REVIEW: ops_en.append((2, ent, 0, head + bytes(body_en) + bytes(len(body) - len(body_en))))
             else:
                 for en, i, pos, size, b in items:
-                    j = self.jp(ident(spec, en, i), b, size - 1)
+                    j, ee = self.pair(ident(spec, en, i), b, size - 1)
                     if j is None: continue
                     ops.append((0, en, pos, j + bytes(size - len(j))))
+                    if REVIEW: ops_en.append((0, en, pos, ee + bytes(size - len(ee))))
         return ops, d
 
     def exe_strings(self, path=None):
@@ -165,9 +270,10 @@ class Builder:
         import extract
         L = le.LE(path) if path else le.LE()
         strs, pool = [], {}
+        self.strs_en = []
         for va in extract.EXE_IDS:
             orig = bytes(L.img[1][va - 0x178000:]).split(b'\0')[0]
-            j = self.jp('EX:%x' % va, orig, None)
+            j, ee = self.pair('EX:%x' % va, orig, None)
             if j is None: continue
             sites = [L.objs[oi]['base'] + off for oi, off, st, to, tgt in L.fix if off >= 0 and L.objs[to]['base'] + tgt == va]
             sites = [s if s < 0x178000 else 0x80000000 | s for s in sites]
@@ -175,6 +281,7 @@ class Builder:
             same = [o for o, b, s in self.strs if b == j + b'\0']
             off = same[0] if same else self.alloc(len(j) + 1, 4)
             strs.append((off, j + b'\0', sites))
+            if REVIEW: self.strs_en.append((self.alloc(len(ee) + 1, 4), ee + b'\0', sites))
         return strs
 
     def sect_d(self):
@@ -232,12 +339,18 @@ def load150():
     items = json.load(open(p, encoding='utf-8'))
     out = {}
     for q in sorted(glob.glob(os.path.join(ROOT, 'text', 'out150', '*.json'))): out.update(json.load(open(q, encoding='utf-8')))
+    p = os.path.join(ROOT, 'text', 'fix150.json')
+    fix = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
     res = {}
     for it in items:
         t = it.get('ja') if it['kind'] == 'norm' else out.get(it['key'])
+        if it['en'] in fix: t = fix[it['en']]
+        if t is not None and IDS and it['kind'] != 'norm' and t and any(ord(c) > 0x7f for c in t):
+            g = (it.get('id') or 'X:0').split(':')[0]
+            tt = '[%s]%s' % (it['key'], t)
+            if id_ok(g, tt, it['en'], t): t = tt
         if t is not None: res[it['en']] = t
-    p = os.path.join(ROOT, 'text', 'fix150.json')
-    if os.path.exists(p): res.update(json.load(open(p, encoding='utf-8')))
+    for k, v in fix.items(): res.setdefault(k, v)
     return res
 
 
@@ -314,6 +427,7 @@ def cfg_sects(cfgtr, enc):
 def main():
     test = 'test' in sys.argv[1:]
     src, tr = texts.load()
+    if IDS: tr = id_tags(src, tr)
     srcen = {x['id']: x['en'] for x in src}
     by_en = {}
     for x in src:
@@ -324,6 +438,9 @@ def main():
     # Battle at Antares の改造のパッケージだけにある文の訳 {英文: 訳}
     p = os.path.join(ROOT, 'text', 'baa_mods.json')
     trbaa = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
+    if IDS:
+        trbaa = {k: ('[MOD:%d]%s' % (i + 1, v) if any(ord(c) > 0x7f for c in v) and (blen(k) >= 60 or id_ok('', '[MOD:%d]%s' % (i + 1, v), k, v)) else v)
+                 for i, (k, v) in enumerate(trbaa.items())}
     for k, v in trbaa.items(): by_en.setdefault(k, v)
     p = os.path.join(ROOT, 'text', 'cfg150.json')
     cfgfix = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
@@ -358,25 +475,40 @@ def main():
     B.dry = False; B.too_long = []
     for fn, specs in byfile.items():
         ops, d = B.lbx_ops(fn, specs)
-        ops += imgs.pop(fn, [])
+        ops_en = B.last_en
+        im = imgs.pop(fn, [])
+        if REVIEW and im:
+            a, b = img_pair(fn, im); im = a; ops_en = ops_en + b
+        ops += im
         if ops: out.append(file_sect(fn, 1, d, ops))
+        if REVIEW and ops_en: out.append(file_sect(fn, 0x101, d, ops_en))
     for fn, ops in imgs.items():
+        if REVIEW:
+            ops, ops_en = img_pair(fn, ops)
+            out.append(file_sect(fn, 0x101, lbx.read(fn)[0], ops_en))
         out.append(file_sect(fn, 1, lbx.read(fn)[0], ops))
     print('images', sum(len(v) for v in imgs.values()))
     n150 = 0
     for fn, p in good150:
         ops, d = B.lbx_ops(fn, byfile[fn], p) if fn in byfile else ([], open(p, 'rb').read())
+        ops_en = B.last_en if fn in byfile else []
         if any(f == fn for f, e in base_imgs):
-            ops += [(2, j, 0, b) for j, b in sorted(imgjp.build_variant(fn, p, base_imgs).items())]
+            im = [(2, j, 0, b) for j, b in sorted(imgjp.build_variant(fn, p, base_imgs).items())]
+            if REVIEW and im:
+                a, b = img_pair(p, im); im = a; ops_en = ops_en + b
+            ops += im
         if ops: out.append(file_sect(fn, 1, d, ops)); n150 += 1
+        if REVIEW and ops_en: out.append(file_sect(fn, 0x101, d, ops_en))
     print('1.51 files', n150)
     B.strs = B.exe_strings()
     out.append(sect('S', B.sect_s(B.strs)))
+    if REVIEW: out.append(sect('E', B.sect_s(B.strs_en)))      # 英語の版（同じ順・同じ指す所）
     out.append(sect('D', B.sect_d()))
     p150 = os.path.join(G150, 'ORION150.EXE')
     if os.path.exists(p150):
         s150 = B.exe_strings(p150)
         out.append(sect('T', B.sect_s(s150)))
+        if REVIEW: out.append(sect('F', B.sect_s(B.strs_en)))
     out.append(sect('R', B.sect_r()))
     xops, xd = exe_ops(POOL_BASE + len(B.pool))
     out.append(file_sect('ORION2.EXE', 0, xd, xops))

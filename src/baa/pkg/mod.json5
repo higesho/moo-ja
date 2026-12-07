@@ -2,7 +2,7 @@
   id: "japanese",
   name: "Japanese",
   description: "非公式の日本語化パッチ。Antares UI の文を日本語にする（version.dll と一緒に使う）。",
-  version: "1.2.0",
+  version: "1.4.0",
 
   requires: {
     engine: ">=2.0.0 <3.0.0",

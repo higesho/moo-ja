@@ -143,6 +143,8 @@ def start(variant):
         os.remove(dst)
     if variant == 'trace':
         shutil.copy(os.path.join(ROOT, 'build', 'trace', 'winmm.dll'), dst)
+    elif variant == 'review':
+        shutil.copy(os.path.join(ROOT, 'build', 'review', 'test', 'winmm.dll'), dst)   # 検査用の版の試験版（src/build.bat review test）
     elif variant == 'release':
         shutil.copy(os.path.join(ROOT, 'build', 'winmm.dll'), dst)        # 配布版（src/build.bat）
     else:
@@ -172,6 +174,7 @@ def start(variant):
         try:
             h, t = find_window(p.pid)
             print('pid', p.pid, 'window', t)
+            if os.environ.get('MO_MIN'): ctypes.windll.user32.ShowWindow(h, 7)   # 最小化（使っている人の前に出さない）
             return
         except SystemExit:
             pass
