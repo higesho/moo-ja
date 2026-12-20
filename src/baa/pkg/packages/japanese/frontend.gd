@@ -3,15 +3,21 @@ extends "res://packages/antares-ui/frontend.gd"
 ## Antares UI の場面と脚本は書き換えないので、ゲームの版が変わっても訳の無い文が英語のまま残るだけ。
 
 const JaTranslation := preload("res://packages/japanese/ja_translation.gd")
-static var _ja: Translation
+var _ja: Translation
 
 
 func _init() -> void:
-	if _ja == null:
-		_ja = JaTranslation.new()
-		_ja.locale = "ja"
-		TranslationServer.add_translation(_ja)
+	_ja = JaTranslation.new()
+	_ja.locale = "ja"
+	TranslationServer.add_translation(_ja)
 	TranslationServer.set_locale("ja")
+
+
+## 消える時に訳の表を外す（残したまま終わると、ゲームの終わりに落ちる）
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _ja != null:
+		TranslationServer.remove_translation(_ja)
+		_ja = null
 
 
 ## Antares UI の部品（views）は Antares UI の所から読む（この場面の所ではなく）。
