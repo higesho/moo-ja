@@ -124,8 +124,54 @@ v1.50 の改造（Basic）や ICE、VDC などのパッケージを使ってい�
 <li>パッケージ（改造）は、Battle at Antares 0.8.0〜1.0.0 に入っているもの（Basic、Improved、ICE、ICE-X、VDC-GM3、v1.20、Melee など）の文を日本語にします。この先の版でパッケージが変わっても、技術や建物の名前などはそのまま日本語になりますが、書き換えられたヘルプなどは英語に戻ることがあります。</li>
 </ul>
 
+<h2 id="redone">Orion2 Redone で遊ぶ</h2>
+<p>「<a href="https://github.com/orion2re/orion2re">Orion2 Redone</a>」は、マスター・オブ・オリオン2のプログラムを読み解いて作り直し、いまの Windows や Mac でそのまま動くようにしたファンメイドのソフトです（Battle at Antares の元になっています）。
+画面も遊び方も元のゲームのままで、ファンパッチ 1.50 の改善や、ICE・VDC などの改造を「パッケージ」として選べます。マルチプレイ（オンライン・LAN）もできます。
+遊ぶには元のゲーム（Steam 版や GOG 版の Master of Orion 2）が必要です。</p>
+<p>Orion2 Redone 用の日本語版（<code>O2RE_JP.zip</code>）は、Orion2 Redone 2.0.3 に日本語の表示を足して作り直した <code>orion2re_jp.exe</code> と、このページのパッチと同じ訳のデータです。
+元のゲームの画面とヘルプに加えて、Orion2 Redone で増えた文（タイトル画面の MOD の一覧、新しいゲームの選択肢、自動建設キュー、セーブの知らせなど）と、パッケージが書き換えた文も日本語にします。
+英語の <code>orion2re.exe</code> はそのまま残るので、英語でも遊べます。</p>
+<p><a class="dl" href="https://github.com/higesho/moo-ja/releases/tag/o2re-v1.0">Orion2 Redone 用のダウンロード（GitHub）</a></p>
+</div>
+
+<div class="shots">
+  <figure><img src="img/o2re-title.png" alt="Orion2 Redone 日本語版のタイトル画面" loading="lazy"><figcaption>タイトル（Orion2 Redone）</figcaption></figure>
+  <figure><img src="img/o2re-newgame.png" alt="Orion2 Redone 日本語版の新しいゲームの画面" loading="lazy"><figcaption>新しいゲーム（Orion2 Redone）</figcaption></figure>
+  <figure><img src="img/o2re-colony.png" alt="Orion2 Redone 日本語版のコロニーの画面" loading="lazy"><figcaption>コロニー（Orion2 Redone）</figcaption></figure>
+  <figure><img src="img/o2re-planets.png" alt="Orion2 Redone 日本語版の惑星の一覧" loading="lazy"><figcaption>惑星の一覧（Orion2 Redone）</figcaption></figure>
+  <figure><img src="img/o2re-research.png" alt="Orion2 Redone 日本語版の研究を変える画面" loading="lazy"><figcaption>研究（Orion2 Redone）</figcaption></figure>
+  <figure><img src="img/o2re-help.png" alt="Orion2 Redone 日本語版の星の説明" loading="lazy"><figcaption>星の説明（Orion2 Redone）</figcaption></figure>
+</div>
+
+<div class="text">
+<h3>Orion2 Redone の入れ方</h3>
+<ol>
+<li>先に、Steam か GOG で Master of Orion 2 を入れておきます。</li>
+<li><a href="https://github.com/orion2re/orion2re/releases">Orion2 Redone の Releases</a> から、2.0.3 の Windows 64 ビット版（<code>orion2re-win-win64-v2.0.3.zip</code>）をダウンロードします。</li>
+<li>zip の中身を Master of Orion 2 のフォルダ（<code>ORION95.EXE</code> などがあるフォルダ）に、<code>data</code> フォルダをまとめる形でコピーします。</li>
+<li><code>orion2re.exe</code> を起動して、英語で遊べることを確かめます。</li>
+</ol>
+
+<h3>日本語版の入れ方</h3>
+<ol>
+<li>ダウンロードした <code>O2RE_JP.zip</code> の中身を、<code>orion2re.exe</code> があるフォルダに、フォルダの形のままコピーします（<code>orion2re_jp.exe</code>、<code>data\japanese.bin</code>、<code>data\japanese\hestrngs.json5</code>）。</li>
+<li><code>orion2re_jp.exe</code> を起動します。最初の起動では日本語のデータを作るので、少し時間がかかります。「Windows によって PC が保護されました」と出たら、「詳細情報」→「実行」を押します。</li>
+</ol>
+<p>ゲームのファイルは書き換えません。日本語化に使うファイルは <code>%LOCALAPPDATA%\MOO2_JP\o2re</code> に作られます。
+外すときは、<code>orion2re_jp.exe</code>、<code>data\japanese.bin</code>、<code>data\japanese</code> フォルダを消します。</p>
+
+<h3>Orion2 Redone で遊ぶときの注意</h3>
+<ul>
+<li>Orion2 Redone 2.0.3（Windows 64 ビット版）用です。Orion2 Redone の版が変わったら、その版に合わせた日本語版を使ってください。</li>
+<li>星の名前、皇帝の名前、艦の名前、指導者の名前は英語のままです。</li>
+<li>マルチプレイ（オンライン・LAN）の画面とその知らせ、起動に失敗したときの Windows の知らせは英語のままです。マルチプレイは日本語版どうしで遊んでください。</li>
+<li>日本語版で始めたゲームのセーブには日本語の種族名などが入ります。英語の <code>orion2re.exe</code> で読むと、字が化けたり落ちたりすることがあります。英語版で作ったセーブは日本語版でも読めます。</li>
+<li><code>orion2re_jp.exe</code> は Orion2 Redone（GPL-3.0）を変えたものなので GPL-3.0 です。ソース一式はダウンロードのページの <code>O2RE_JP_src.zip</code> にあります。</li>
+</ul>
+
 <h2>更新履歴</h2>
 <ul>
+<li>Orion2 Redone 用 v1.0（2026-12-20）: 最初の版（Orion2 Redone 2.0.3）</li>
 <li>Battle at Antares 用 v1.5（2026-12-20）: Battle at Antares 1.0.0 に対応しました。1.0.0 で増えたマルチプレイ（LAN・オンライン・ホットシート）の画面、チャット、ターン待ちの画面、戦闘の兵器の状態、カスタム種族、余興などの文と、1.0.0 で変わったパッケージ（Basic、Improved、VDC-GM3 など）の文を日本語にしました。日本語化のパッケージを入れていると、ゲームを終えるときに落ちていたのを直しました。</li>
 <li>Battle at Antares 用 v1.4（2026-12-07）: 元のゲームのセーブを読み込んだときの知らせに、パッケージ（MOD）を使うには新しいゲームを始めることを書き足しました（Issue #6）。艦の設計と生産の画面、訳語の直しはマスター・オブ・オリオン2 用 v1.6 と同じです。</li>
 <li>Battle at Antares 用 v1.3（2026-11-30）: 元のゲームの画面の絵で英語のまま残っていたもの（戦闘の設定の項目、ミサイル警告、艦の設計・ターン概要・外交の申し入れ・艦の改装の見出し、歴史のグラフと種族の報告のボタンなど）を日本語にしました。</li>
@@ -149,6 +195,7 @@ v1.50 の改造（Basic）や ICE、VDC などのパッケージを使ってい�
 <li>日本語の表示に、東雲フォント 16・14・12 ドット（パブリックドメイン）と、k8x12（門真なむ、自由に利用・再配布可）を使っています。</li>
 <li>画面の絵の日本語には、美咲ゴシック第2（門真なむ）と Noto Sans Mono CJK JP（Adobe / Google）を使っています。どちらも SIL Open Font License 1.1 です（配布物の OFL.txt）。</li>
 <li>Battle at Antares 用の DLL のフックに MinHook（Tsuda Kageyu、2 条項 BSD ライセンス）を使っています。</li>
+<li>Orion2 Redone 用の <code>orion2re_jp.exe</code> は、Orion2 Redone（GPL-3.0）のソースに日本語の表示を足して組み立てたものです。</li>
 <li>このパッチの使用は自己責任でお願いします。</li>
 <li>配布物には原作のプログラムやデータは入っていません。</li>
 </ul>

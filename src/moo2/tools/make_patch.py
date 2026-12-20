@@ -303,6 +303,17 @@ class Builder:
             out.append(struct.pack('<HH', len(orig), len(j)) + orig + j)
         return struct.pack('<I', len(out)) + b''.join(out)
 
+    def sect_o(self):
+        """Orion2 Redone 用 'O': Redone で足された画面の文の英文と訳（o2re/text/ui_ja.json。Redone の jp::Tr が英文で引く）
+        形は 'D' と同じ"""
+        out = []
+        for en, ja in load_o2re_ui().items():
+            orig = en.encode('latin1')
+            j = self.enc.encode(untok(ja), wrap=True)
+            if j[:1] and j[0] in DROP_AT_START: j = ZW + j
+            out.append(struct.pack('<HH', len(orig), len(j)) + orig + j)
+        return struct.pack('<I', len(out)) + b''.join(out)
+
     def sect_s(self, strs):
         out = struct.pack('<I', len(strs))
         for off, b, sites in strs:
@@ -367,6 +378,11 @@ def variants150():
         seen.add(k)
         out.append((k[0], p))
     return out
+
+
+def load_o2re_ui():
+    p = os.path.join(ROOT, 'o2re', 'text', 'ui_ja.json')
+    return json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
 
 
 def load_ext150():
@@ -446,6 +462,7 @@ def main():
     cfgfix = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
     alltext = [untok(v) for v in list(tr.values()) + list(tr150.values())] + [x[2] for x in load_ext150()] + list(cfgtr.values())
     alltext += [untok(v) for v in list(trbaa.values()) + list(cfgfix.values())] + ['ターン／']
+    if 'moo2' not in sys.argv[1:]: alltext += [untok(v) for v in load_o2re_ui().values()]
     if test: alltext.append('日')
     enc = Encoder.make(alltext)
     B = Builder(tr, enc, test, srcen, by_en)
@@ -521,6 +538,7 @@ def main():
     if 'moo2' not in sys.argv[1:]:     # moo2: マスター・オブ・オリオン2 だけの配布物（Battle at Antares の改造の文を入れない）
         out += baa_mods.sections(B, byfile, lambda s: cfgfix.get(s) or by_en.get(s), base_imgs,
                                  os.path.join(ROOT, 'build', 'baa', 'mods_missing.txt'))
+        out.append(sect('O', B.sect_o()))
     blob = b'MO2J' + struct.pack('<I', len(out)) + b''.join(out)
     os.makedirs(os.path.join(ROOT, 'build'), exist_ok=True)
     open(os.path.join(ROOT, 'build', 'patch.bin'), 'wb').write(blob)
