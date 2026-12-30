@@ -5,6 +5,7 @@
 import os, json, struct, collections, re
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 CHARSET = os.path.join(ROOT, 'build', 'charset.json')
+CODES = os.path.join(ROOT, 'text', 'codes.json')
 
 
 def load_bdf(fn):
@@ -71,6 +72,13 @@ class Encoder:
             for ch in t:
                 if is_jp(ch): cnt[ch] += 1
         chars = [c for c, n in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))]
+        # 符号の割り当ては変えない（セーブに日本語の艦の名前などが符号のまま入る）。text/codes.json は公開版 v1.0 の並びで、
+        # 新しい字は末尾に足すだけ
+        if os.path.exists(CODES):
+            base = json.load(open(CODES, encoding='utf-8'))
+            new = [c for c in chars if c not in set(base)]
+            chars = base + new
+            if new: json.dump(chars, open(CODES, 'w', encoding='utf-8', newline='\n'), ensure_ascii=False)
         os.makedirs(os.path.dirname(CHARSET), exist_ok=True)
         json.dump(chars, open(CHARSET, 'w', encoding='utf-8'), ensure_ascii=False)
         return Encoder(chars)

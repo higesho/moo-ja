@@ -11,6 +11,15 @@ DGROUP = strref.DGROUP
 MOVABLE = {'b8', 'b9', 'ba', 'bb', 'be', 'bf', '68'}
 # ゲームが打った文字と比べる文字列（裏技 uiobj_add_alt_str: GALAXY / EVENTS。MOOLA は抜き出していない）。訳すと効かなくなる
 KEEP_EN = {'STARMAP:4f72', 'STARMAP:4f7d'}
+# 武器の短い名前（text/short.json: 名前の文字列の番号 → 短い名前）。戦闘のスキャナー画面と艦の情報の画面だけで使う。
+# 武器の表（48 バイトずつ、頭が名前の位置）とは別に、武器の番号 → 名前の位置の表を置き、この 2 か所の命令だけがそれを見る
+SHORT_WEAPON = 0xe70                           # 武器の表
+SHORT_N = 64                                   # 件数
+SHORT_AREA = (0x2c7e, 0x2d0b)                  # 表を置く所（ここにあった武器の名前・説明は空いた所へ移す。指しているのは武器の表だけ）
+SHORT_CODE = [                                 # (ファイルの位置, 元の命令, 新しい命令の頭)  → mov bx,番号 / shl bx,1 / push [bx+表]
+    (0x56bb4, '8b46fcba3000f7ea8bd8ffb7700e', '8b5efcd1e3ffb7'),   # スキャナー画面（番号は [bp-4]）
+    (0x4a71b, '8bc6ba3000f7ea8bd8ffb7700e', '8bded1e3ffb7'),       # 艦の情報の画面の名前を作る関数（番号は si）
+]
 WRAP_MIN = 12                                  # これより長い文は折り返しの印を入れる
 
 
@@ -133,7 +142,7 @@ def str_push(d, p, t, filefn):
     return (c if isinstance(c, int) else bytes(c)) not in filefn
 
 
-def exe_ops(name, items, enc, report):
+def exe_ops(name, items, enc, report, short=None):
     """items: [(entry, 訳, 同じ場所に置く短い訳 or None)]。訳が [頭, 後ろ] のものは後ろを別の所でも使う文"""
     m = mz.MZ(name)
     base = m.hdr + DGROUP[name] * 16
@@ -147,6 +156,7 @@ def exe_ops(name, items, enc, report):
     code = {}            # 即値の位置 → 新しい値
     free = []            # (開始, 終わり) 空き
     later = []           # 移す文
+    area = SHORT_AREA if short else (0, 0)
     for ent, ja, fb in items:
         o = int(ent['id'].split(':')[1], 16)
         en = tok_bytes(ent['en']).encode('latin1')
@@ -164,6 +174,11 @@ def exe_ops(name, items, enc, report):
         else:
             cap = ent['max']
         jb = enc.b(ja, cap=cap)
+        if area[0] <= o < area[1]:
+            assert not r['code'] and not isinstance(ja, list) and not ent.get('tails') and o + L < area[1], ent['id']
+            data[o:o + L + 1] = bytes(L + 1)
+            later.append((ent, jb, o, r))
+            continue
         if len(jb) <= cap:
             data[o:o + cap + 1] = jb + bytes(cap + 1 - len(jb))
             if cap == L and not ent.get('tails'):
@@ -188,6 +203,7 @@ def exe_ops(name, items, enc, report):
             for i, (a, b) in enumerate(free):
                 if b - a >= need:
                     slot = a; free[i] = (a + need, b); break
+        assert slot is not None or not (area[0] <= o < area[1]), ent['id']
         if slot is None:
             report.append('%s: 入らない（%d バイト、上限 %d）%s' % (ent['id'], len(jb), ent['max'], '参照なし' if not (cref or dref) else '空きなし'))
             continue
@@ -198,7 +214,31 @@ def exe_ops(name, items, enc, report):
         for p in dref:
             struct.pack_into('<H', data, p, slot)
         moved += 1
-    ops = []             # 変わった所だけ
+    scode = []
+    if short:
+        assert not any(data[area[0]:area[1]]) and area[1] - area[0] >= 2 * SHORT_N
+        pos = {}
+        for o, s in short.items():
+            b = enc.b(s, wrap=False)
+            for i, (a, z) in enumerate(free):
+                if z - a >= len(b) + 1:
+                    pos[o] = a; data[a:a + len(b) + 1] = b + bytes(1); free[i] = (a + len(b) + 1, z); break
+            assert o in pos, ('短い名前の空きなし', hex(o))
+        used = set()
+        for i in range(SHORT_N):
+            p = SHORT_WEAPON + 0x30 * i
+            o = struct.unpack_from('<H', orig, p)[0]
+            v = struct.unpack_from('<H', data, p)[0]
+            assert not area[0] <= v < area[1], ('移していない名前', i)
+            if o in pos: v = pos[o]; used.add(o)
+            struct.pack_into('<H', data, area[0] + 2 * i, v)
+        assert used == set(pos), '武器の表にない名前'
+        for p, old, new in SHORT_CODE:
+            old = bytes.fromhex(old); new = bytes.fromhex(new) + struct.pack('<H', area[0])
+            assert m.d[p:p + len(old)] == old, hex(p)
+            scode.append((0, 0, p, new + bytes([0x90]) * (len(old) - len(new))))
+        report.append('短い武器名 %d 件' % len(pos))
+    ops = scode          # 変わった所だけ
     i = 0
     while i < len(data):
         if data[i] != orig[i]:
@@ -287,6 +327,11 @@ def collect(report=None):
     if report is None: report = []
     src, ja, man, fbk = load_all()
     texts = ['マスターの助言'] + list(ja.values()) + [v for v in fbk.values() if v] + [x for v in man.values() for x in (v if isinstance(v, list) else [v]) if x]
+    p = os.path.join(TEXT, 'short.json')
+    short = {}
+    if os.path.exists(p):
+        short = {int(k.split(':')[1], 16): v for k, v in json.load(open(p, encoding='utf-8')).items() if not k.startswith('_')}
+    texts += list(short.values())
     enc = Enc([tok_bytes(t) for t in texts])
     exe = {}
     for name in ['ORION.EXE', 'STARMAP.EXE']:
@@ -300,7 +345,7 @@ def collect(report=None):
             elif e.get('tails'): continue
             elif k in KEEP_EN: continue
             elif k in ja: items.append((e, ja[k], fbk.get(k)))
-        exe[name] = exe_ops(name, items, enc, report)
+        exe[name] = exe_ops(name, items, enc, report, short if name == 'STARMAP.EXE' else None)
     lops = lbx_ops(src, ja, enc, report)
     return exe, lops
 

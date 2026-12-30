@@ -319,6 +319,7 @@ def image_glyph_section():
     bs, asc = J.load_bdf(os.path.join(ROOT, 'font', 'shnmk16.bdf'))
     b14, a14 = J.load_bdf(os.path.join(ROOT, 'font', 'shnmk14.bdf'))
     ba, aa = J.load_bdf(os.path.join(ROOT, 'font', 'shnm8x16a.bdf'))
+    bk, ak = J.load_bdf(os.path.join(ROOT, 'font', 'shnm6x12r.bdf'))      # 半角カナ（JIS X 0201）
     chars, cidx, recs = [], {}, []
     def hires14(ch):
         rows = [0] * 16
@@ -338,6 +339,12 @@ def image_glyph_section():
             top = aa - (h + yo)
             for i, r in enumerate(rr):
                 if 0 <= top + i < 16: rows[top + i] = (r << 8) >> xo & 0xffff
+            return rows, 8
+        if 0xff61 <= ord(ch) <= 0xff9f:            # 半角カナ: 6x12 の字を 8x16 の枠の中ほどに置く
+            (w, h, xo, yo), rr = bk[ord(ch) - 0xff61 + 0xa1]
+            top = ak - (h + yo) + 2
+            for i, r in enumerate(rr):
+                if 0 <= top + i < 16: rows[top + i] = (r << 8) >> (xo + 1) & 0xffff
             return rows, 8
         j = J.jis_of(ch)
         (w, h, xo, yo), rr = bs[j]
