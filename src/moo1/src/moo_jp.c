@@ -527,7 +527,7 @@ static const char *patched_path(const char *orig_path, char *buf)
     return buf;
 }
 /* ------------------------------------------------------------ DOSBox の設定ファイル
- * 16 ドット表示は拡大後の画面が 640x400 のときに働く。そうなるように、DOSBox が読む .conf の写しを渡す（元のファイルはそのまま）:
+ * 16 ドット表示は拡大後の画面が 640x400（縦横比の補正で 640x480）のときに働く。そうなるように、DOSBox が読む .conf の写しを渡す（元のファイルはそのまま）:
  *  - [render] scaler: 2 倍の拡大（normal2x / hq2x / tv2x など）はそのまま。1 倍・3 倍は同じ種類の 2 倍にする
  *  - [render] aspect=true: 出力が overlay / opengl で scaler=normal2x のとき（縦横比の補正を表示のときにするので、
  *    拡大後の画面は 400 行のまま）だけそのまま。ほかは false にする（拡大後の画面が 480 行になるため）
@@ -541,6 +541,8 @@ static void lower_word(const char *s, char *d, int n)
     while (*s && *s != ' ' && *s != '\t' && *s != '\r' && *s != '\n' && *s != '#' && i < n - 1) d[i++] = (char)tolower((unsigned char)*s++);
     d[i] = 0;
 }
+/* DOSBox は true のほかに 1 / on / enabled も「はい」と読む */
+static int is_true(const char *v) { return !strcmp(v, "true") || !strcmp(v, "1") || !strcmp(v, "on") || !strcmp(v, "enabled"); }
 static const char *scaler_2x(const char *v)
 {
     static const char *map[][2] = {
@@ -575,7 +577,7 @@ static const char *conf_path(const char *orig, char *buf)
             if (q) *q = 0;
             lower_word(eq + 1, val, sizeof val);
             if (!strcmp(sect, "sdl") && !strcmp(key, "output")) lstrcpynA(g_cf_output, val, sizeof g_cf_output);
-            if (!strcmp(sect, "render") && !strcmp(key, "aspect")) { g_cf_aspect = !strcmp(val, "true"); asp_line = ln_start; }
+            if (!strcmp(sect, "render") && !strcmp(key, "aspect")) { g_cf_aspect = is_true(val); asp_line = ln_start; }
             if (!strcmp(sect, "render") && !strcmp(key, "scaler")) lstrcpynA(g_cf_scaler, scaler_2x(val) ? scaler_2x(val) : val, sizeof g_cf_scaler);
             if (!strcmp(sect, "render") && !strcmp(key, "scaler") && scaler_2x(val)) {
                 const char *rest = strstr(eq + 1, "forced") ? " forced" : "";

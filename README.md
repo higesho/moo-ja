@@ -11,7 +11,7 @@
 
 | 作品 | 状態 | ダウンロード |
 |---|---|---|
-| マスター・オブ・オリオン（Master of Orion、Steam 版「Master of Orion 1」） | 公開中 | [MOO1_JP.zip](https://github.com/higesho/moo-ja/releases/tag/moo1-v1.1) |
+| マスター・オブ・オリオン（Master of Orion、Steam 版「Master of Orion 1」） | 公開中 | [MOO1_JP.zip](https://github.com/higesho/moo-ja/releases/tag/moo1-v1.2) |
 | マスター・オブ・オリオン2（Master of Orion II: Battle at Antares、Steam 版「Master of Orion 2」） | 公開中 | [MOO2_JP.zip](https://github.com/higesho/moo-ja/releases/tag/moo2-v1.7) |
 | Battle at Antares（マスター・オブ・オリオン2のリメイク。紹介はマスター・オブ・オリオン2のページ） | 公開中 | [BAA_JP.zip](https://github.com/higesho/moo-ja/releases/tag/baa-v1.6) |
 | Orion2 Redone（マスター・オブ・オリオン2を作り直したソフト。紹介はマスター・オブ・オリオン2のページ） | 公開中 | [O2RE_JP.zip](https://github.com/higesho/moo-ja/releases/tag/o2re-v1.1) |

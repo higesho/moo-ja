@@ -7,7 +7,8 @@
  *    16 ドットの字を同じ色（行ごと）で描く
  *  - 拡大は毎コマ全部やり直させる（render.scale.clearCache）。前のコマで描いた字が残らないように
  *  - 拡大後の画面は読まない（ビデオメモリのことがあって遅い）。色は render.pal.lut（番号 → 出力の値）で決める
- * 拡大が 2 倍で縦 400 ドット（scaler=normal2x、aspect=false。標準の設定）のときだけ働く。
+ * 拡大が 2 倍のときだけ働く（1 倍・3 倍の設定は、moo_jp.c の conf_path が 2 倍に直す）。縦は 400 行か、
+ * DOSBox が縦横比の補正で行を足した 480 行（行の対応は Scaler_Aspect の表で分かる。set_rows）。
  * 画像の中の字は、画像を描く関数の入口で、画像ごとの字の表（'I' 節）から位置を覚える */
 #define SW 320
 #define SH 200
@@ -223,10 +224,56 @@ static void claim_glyph(const vis_t *g, uint8_t val)
         for (c = 0; c < 7; c++)
             if ((bm[r] & (0x80 >> c)) && g->y + r < SH && g->x + c < SW) g_claim[g->y + r][g->x + c] = val;
 }
+/* 拡大後の 400 行のそれぞれが、出力の何行目から始まるか（縦横比の補正が無ければそのまま） */
+static int g_row[2 * SH + 1];
+static const uint8_t *g_asp;                 /* DOSBox の Scaler_Aspect: 拡大前の 1 行が出力の何行になるか（2 か 3） */
+static int asp_ok(const uint8_t *p)
+{
+    int i, sum = 0;
+    if (p[0] != 2 || p[1] != 2 || p[2] != 3 || p[3] != 2) return 0;      /* 2.4 行ずつ足していった頭の並び */
+    for (i = 0; i < SH; i++) { if (p[i] != 2 && p[i] != 3) return 0; sum += p[i]; }
+    return sum == 480;
+}
+/* 表の番地は DOSBox の版ごとに違うので、中身の形で探す（480 行の画面になったときだけ） */
+static const uint8_t *asp_find(void)
+{
+    uint8_t *base = (uint8_t*)GetModuleHandleA(NULL);
+    IMAGE_NT_HEADERS *nh = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
+    IMAGE_SECTION_HEADER *sh = IMAGE_FIRST_SECTION(nh);
+    int i;
+    for (i = 0; i < nh->FileHeader.NumberOfSections; i++, sh++) {
+        const uint8_t *p = base + sh->VirtualAddress, *e = p + sh->Misc.VirtualSize;
+        if (!(sh->Characteristics & IMAGE_SCN_MEM_WRITE) || sh->Misc.VirtualSize < SH) continue;
+        for (; p + SH <= e; p++) if (p[0] == 2 && asp_ok(p)) return p;
+    }
+    return NULL;
+}
+static int set_rows(int lines)
+{
+    static int tries;
+    int i, n = 0;
+    if (lines == 2 * SH) {
+        if (g_row[2 * SH] != 2 * SH) for (i = 0; i <= 2 * SH; i++) g_row[i] = i;
+        return 1;
+    }
+    if (lines != 480) return 0;
+    if (!g_asp || !asp_ok(g_asp)) {
+        if (tries >= 50) return 0;
+        tries++;
+        g_asp = asp_find();
+        dbg("aspect table: %p\n", g_asp);
+        if (!g_asp) return 0;
+    }
+    /* DOSBox は 2 行に拡大したあと、2 行目を写して 3 行にする */
+    for (i = 0; i < SH; i++) { g_row[2 * i] = n; g_row[2 * i + 1] = n + 1; n += g_asp[i]; }
+    g_row[2 * SH] = n;
+    return 1;
+}
 static __inline void put2(uint32_t *o, uint32_t pitch4, int x, int y, uint32_t v)
 {
-    uint32_t *p = o + (2 * y) * pitch4 + 2 * x;
-    p[0] = v; p[1] = v; p[pitch4] = v; p[pitch4 + 1] = v;
+    uint32_t *p = o + g_row[2 * y] * pitch4 + 2 * x;
+    int n = g_row[2 * y + 2] - g_row[2 * y];
+    for (; n > 0; n--, p += pitch4) p[0] = p[1] = v;
 }
 /* 字の点を地の色で消す。なめらかにする拡大（hq2x など）では周りの点にも字の色が混ざるので、周りの点も元の色で塗り直す */
 static int g_smooth;
@@ -303,14 +350,16 @@ static void draw16(uint32_t *o, uint32_t pitch4, int ox, int oy, const uint16_t 
     for (R = 0; R < 16; R++) {
         int yy = oy + R, gr = (offy + R) / 2;
         uint32_t cv, *line;
+        int n;
         if (yy < 0) continue;
         if (yy >= 2 * SH) break;
         if (!h[R]) continue;
         if (gr >= rows) gr = rows - 1;
         cv = g_lut[rowc ? rowc[gr] : col];
-        line = o + yy * pitch4;
-        for (X = 0; X < hw; X++)
-            if ((h[R] & (0x8000 >> X)) && ox + X >= 0 && ox + X < 2 * SW) line[ox + X] = cv;
+        line = o + g_row[yy] * pitch4;
+        for (n = g_row[yy + 1] - g_row[yy]; n > 0; n--, line += pitch4)
+            for (X = 0; X < hw; X++)
+                if ((h[R] & (0x8000 >> X)) && ox + X >= 0 && ox + X < 2 * SW) line[ox + X] = cv;
     }
 }
 static void row_colours(int x, int y, const uint8_t *bm, int rows, uint8_t *rowc)
@@ -584,8 +633,8 @@ static uint32_t __cdecl my_gstart(uint8_t **pix, uint32_t *pitch)
 static void __cdecl my_gend(const uint16_t *changed)
 {
     uint32_t C = g_b->clrcache;
-    if (changed && g_fbuf && changed[0] == 0 && changed[1] == 2 * SH && g_fpitch >= 2 * SW * 4 && !(g_fpitch & 3) &&
-        *(const uint32_t*)(uintptr_t)(C - 0xc) == 0 && *(const uint32_t*)(uintptr_t)(C + 0x20) == SW
+    if (changed && g_fbuf && changed[0] == 0 && g_fpitch >= 2 * SW * 4 && !(g_fpitch & 3) &&
+        *(const uint32_t*)(uintptr_t)(C - 0xc) == 0 && *(const uint32_t*)(uintptr_t)(C + 0x20) == SW && set_rows(changed[1])
 #ifdef MO_TEST
         && !g_nohi
 #endif
@@ -602,7 +651,7 @@ static void __cdecl my_gend(const uint16_t *changed)
             wsprintfA(p, "%s/out.bin", g_dir);
             if (g_fbuf && g_fpitch >= 2560 && (f = fopen(p, "wb")) != NULL) {
                 int yy;
-                for (yy = 0; yy < 400; yy++) fwrite(g_fbuf + yy * g_fpitch, 4, 640, f);
+                for (yy = 0; yy < (changed && changed[1] == 480 ? 480 : 400); yy++) fwrite(g_fbuf + yy * g_fpitch, 4, 640, f);
                 fclose(f);
             }
         }
