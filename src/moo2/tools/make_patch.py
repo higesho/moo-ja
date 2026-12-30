@@ -272,6 +272,7 @@ class Builder:
         strs, pool = [], {}
         self.strs_en = []
         for va in extract.EXE_IDS:
+            if va == ORION_CMP: continue            # 命令ごと書き換える（orion_reps）
             orig = bytes(L.img[1][va - 0x178000:]).split(b'\0')[0]
             j, ee = self.pair('EX:%x' % va, orig, None)
             if j is None: continue
@@ -283,6 +284,33 @@ class Builder:
             strs.append((off, j + b'\0', sites))
             if REVIEW: self.strs_en.append((self.alloc(len(ee) + 1, 4), ee + b'\0', sites))
         return strs
+
+    def orion_reps(self):
+        """オリオンの星の名前。ゲームは新しい銀河を作るとき "Orion"+0 の 6 バイトだけを星の名前の欄（15 バイト）へ写すので、
+        8 バイトの「オリオン」は「オリオ」で切れる。同じ長さの命令で 9 バイト写す。
+        星がオリオンかを名前で調べる関数（怪物などを置く星を選ぶときに使う）は、頭の 4 バイトを "Orio" と「オリ」に比べる
+        （英語版のセーブと、「オリオ」になった前の版のセーブでも分かるように）"""
+        import extract
+        s = self.pair('EX:%x' % ORION_NAME, b'Orion', None)[0]
+        assert ORION_NAME in extract.EXE_IDS and len(s) == 8 and not any(c < 0x80 for c in s), s
+        # 'R' の値は最上位の 1 ビットがデータ領域の印なので、4 バイト目が 0x80 より小さくなる区切りで順に書く
+        mem = dict(enumerate(bytes.fromhex('c352986bc0718b156c30190001d0ba33941700e864ea0b0085c00f94c05ac353'), 0x7a114))
+        mem.update(enumerate(bytes.fromhex('66a58078'), 0x7bca2))
+        code = [(0x7bca2, 'a5a48078'),                  # movsd; movsw → movsd; movsd; movsb
+                (0x7a114, 'c390986b'), (0x7a118, 'c0710305'),                    # nop; cwde; imul eax,71h; add eax,[星の表]
+                (0x7a123, b'Orio'.hex()), (0x7a120, '8b003d4f'),                 # mov eax,[eax]; cmp eax,'Orio'
+                (0x7a128, '053d%02x00' % s[0]), (0x7a126, '6f74053d'),           # je +5; cmp eax,「オリ」
+                (0x7a12b, s[1:4].hex() + '0f'), (0x7a130, 'c0c3c353')]           # sete al; ret
+        r = []
+        for a, h in code:
+            n = bytes.fromhex(h); o = bytes(mem[a + i] for i in range(4))
+            v = 0x80000000 | (ORION_CMP - 0x178000) if a == 0x7a123 else struct.unpack('<I', o)[0]
+            assert len(n) == 4 and n[3] < 0x80 and (a == 0x7a123 or o[3] < 0x80), hex(a)
+            r.append((a, v, struct.unpack('<I', n)[0]))
+            mem.update(enumerate(n, a))
+        for a, c in enumerate(bytes.fromhex('90986bc07103056c3019008b003d') + b'Orio' + b'\x74\x05\x3d' + s[:4] + bytes.fromhex('0f94c0c3c3'), 0x7a115):
+            assert mem[a] == c, hex(a)
+        self.reps += r
 
     def sect_d(self):
         """Battle at Antares 用 'D': EXE の文の英文と訳（antares.dll の中の同じ英文を差し替える）
@@ -378,6 +406,9 @@ def variants150():
         seen.add(k)
         out.append((k[0], p))
     return out
+
+
+ORION_CMP, ORION_NAME = 0x179433, 0x179577       # "Orion": 名前を比べる方、星の名前にする方
 
 
 def load_o2re_ui():
@@ -526,6 +557,7 @@ def main():
         s150 = B.exe_strings(p150)
         out.append(sect('T', B.sect_s(s150)))
         if REVIEW: out.append(sect('F', B.sect_s(B.strs_en)))
+    B.orion_reps()
     out.append(sect('R', B.sect_r()))
     xops, xd = exe_ops(POOL_BASE + len(B.pool))
     out.append(file_sect('ORION2.EXE', 0, xd, xops))
