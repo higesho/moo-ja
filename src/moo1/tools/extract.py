@@ -22,6 +22,8 @@ JUNK = {'STARMAP:e6a', 'STARMAP:f85', 'STARMAP:1015', 'STARMAP:1974', 'STARMAP:1
         'STARMAP:3d49', 'STARMAP:4cb1', 'STARMAP:4ccf', 'STARMAP:4cf6', 'STARMAP:56c3', 'STARMAP:5c92'}
 FIXSTART = {'STARMAP:3c05': 1, 'STARMAP:3f45': 1}     # 頭の 1 バイトは別のデータ
 
+KEEP = {'STARMAP:5480'}      # 「150% of 」: 数字が多くて letters_ok では落ちる文
+
 
 def tok(b):
     """バイト列 → 表記（制御記号は {xx}）"""
@@ -69,7 +71,7 @@ def exe_entries(name):
             o += FIXSTART[key]; s = s[FIXSTART[key]:]
         st = s.decode('latin1')
         core = st.strip(' [?')
-        if FILE_RX.search(core) or ROMAN.match(core.strip()) or not letters_ok(s): continue
+        if FILE_RX.search(core) or ROMAN.match(core.strip()) or not (letters_ok(s) or key in KEEP): continue
         cap = stride[o] - 1 if o in stride else len(s)
         tails = []
         for k in range(1, len(s)):

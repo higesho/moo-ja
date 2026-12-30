@@ -502,10 +502,25 @@ def find_at(big, small, hint=None):
     return None
 
 
-def stamp(frames, it, done):
-    """stamp: (LBX, 番号) の直した絵を、元の絵が一致する所に貼る（こま stamp_frame）"""
+def stamp(frames, it, done, ref=None):
+    """stamp: (LBX, 番号) の直した絵を、元の絵が一致する所に貼る（こま stamp_frame）。
+    at: (x, y) があれば、そこへ直した点だけを貼る（背景と周りの点が少し違うもの、同じ絵が 2 か所にあるもの）。
+    whole: 直した点だけでなく絵の全部を貼る（背景の字の形や色が元の絵と違うもの）。
+    ref: 版違いの LBX のときの、元の版の背景。貼る所が元の版と違っていれば貼らない"""
     o, n = done[it['stamp']]
     k = it.get('stamp_frame', 0)
+    if 'at' in it:
+        X, Y = it['at']
+        if ref is not None:
+            h, w = len(n[k]), len(n[k][0])
+            cut = lambda fr: [row[X:X + w] for row in fr[Y:Y + h]]
+            if cut(frames[0]) != cut(ref[0]):
+                print('  stamp skipped (another background)', it['stamp']); return
+        for fr in frames:
+            for y, row in enumerate(n[k]):
+                for x, v in enumerate(row):
+                    if v != T and (v != o[k][y][x] or it.get('whole')) and 0 <= Y + y < len(fr) and 0 <= X + x < len(fr[0]): fr[Y + y][X + x] = v
+        return
     for fr in frames:
         at = find_at(fr, o[k])
         if at is None:
@@ -532,11 +547,14 @@ def build_variant(fn, path, base, preview=False):
     lost = [k for k in mine if not any(a[k] == x for x in b) and (fn, k) not in redo]
     if lost: print('   %s: pictures not in %s: %s' % (fn, os.path.basename(path), lost))
     if redo:
-        for (f, k), ne in build(preview, [fn], src={fn: path}, spec=redo, tag='150').items(): out[k] = ne
+        for (f, k), ne in build(preview, [fn], src={fn: path}, spec=redo, tag='150', base=True).items(): out[k] = ne
     return out
 
 
-def build(preview=False, only=None, src=None, spec=None, tag=''):
+DONE = {}                # 元の版の絵（(LBX, 番号) → (元のこま, 新しいこま)）。版違いの LBX を作るときの stamp が使う
+
+
+def build(preview=False, only=None, src=None, spec=None, tag='', base=False):
     from imgspec import SPEC
     from PIL import Image
     if spec is None: spec = SPEC
@@ -544,7 +562,7 @@ def build(preview=False, only=None, src=None, spec=None, tag=''):
     pd = os.path.join(ROOT, 'work', 'imgjp')
     if preview: os.makedirs(pd, exist_ok=True)
     cache = {}
-    done = {}            # (LBX, 番号) → (元のこま, 新しいこま)。stamp が使う
+    done = dict(DONE) if base else {}            # (LBX, 番号) → (元のこま, 新しいこま)。stamp が使う
     order = sorted(spec.items(), key=lambda kv: any('stamp' in it for it in kv[1]))
     for (fn, ent), items in order:
         if only and fn not in only: continue
@@ -565,7 +583,7 @@ def build(preview=False, only=None, src=None, spec=None, tag=''):
         pal = palette_for(fn, cache[fn], e)
         for it in items:
             if 'stamp' in it:
-                stamp(frames, it, done)
+                stamp(frames, it, done, compose(lbx.read(fn)[2][ent]) if base and 'at' in it else None)
             else:
                 redraw(frames, it, H['w'], H['h'], pal)
         # こま 1 以降で、元がこま 0 と同じ点はこま 0 の直した後にそろえる（重ね描きのこまの考え方）
@@ -582,6 +600,7 @@ def build(preview=False, only=None, src=None, spec=None, tag=''):
                 for x in range(H['w']):
                     if cr[x] == T and pr[x] != T: cr[x] = fill
         done[(fn, ent)] = (orig, frames)
+        if not base: DONE[(fn, ent)] = done[(fn, ent)]
         try:
             # 元のこま 1 が全部を描いていれば全部描く（ゲームはこま 1 だけを背景に描くことがある）。差分なら差分
             full = False

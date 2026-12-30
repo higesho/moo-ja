@@ -20,6 +20,36 @@ SHORT_CODE = [                                 # (ファイルの位置, 元の�
     (0x56bb4, '8b46fcba3000f7ea8bd8ffb7700e', '8b5efcd1e3ffb7'),   # スキャナー画面（番号は [bp-4]）
     (0x4a71b, '8bc6ba3000f7ea8bd8ffb7700e', '8bded1e3ffb7'),       # 艦の情報の画面の名前を作る関数（番号は si）
 ]
+# 名前や数の後ろにつなぐ英語の語尾（複数形の s）と、母音で始まる種族の前の冠詞の n。日本語では要らないので空の文字列にする。
+# 1 か 2 以上かを見て分かれる命令はそのままで、つなぐ文字だけがなくなる
+EN_TAIL = {
+    0x744: b's',      # 移動中の地上部隊輸送船
+    0x93a: b's',      # 戦闘の結果の種族名
+    0x3636: b'S',     # 艦の性能の画面の武器名
+    0x48a6: b's',     # 星図の輸送船
+    0x4a17: b's',     # スパイの報告の種族名とミサイル基地
+    0x4be6: b'N',     # スパイの潜入の画面の冠詞（AN）
+    0x511c: b'S',     # 艦の移動の画面のターン数
+    0x57aa: b's',     # 銀河評議会の票数と種族名
+}
+# S キーの判定や、ほかの語の末尾（NO SPECIALS の S など）と同じ所を使っているものは、文字列を残して、
+# つなぐ命令だけを空にした文字列へ向ける: (ファイルの位置, 元の値)
+EN_TAIL_EMPTY = 0x48a6
+EN_TAIL_CODE = [
+    (0x6f7eb, 0x4892),                                              # 移動中の艦隊の到着までのターン数
+    (0x6ca1f, 0x44a9), (0x6e8eb, 0x44a9),                           # 艦隊展開と輸送の到着までのターン数
+    (0x7784f, 0x4fa2),                                              # 星までの距離（パーセク）
+    (0x695c0, 0x41d2),                                              # 外交の選択肢の種族名
+    (0x18c16, 0x0bda), (0x18c58, 0x0bda),                           # スパイの画面の種族名
+    (0x7c76c, 0x5636), (0x7d941, 0x5636), (0x7db69, 0x5636), (0x7dcd7, 0x5636),     # 種族の画面の種族名
+]
+# 年数などの短い語。ほかの語の末尾と同じ所を使っているものがあるので、訳は空いた所に置いて、命令の方をそこへ向ける:
+# (ファイルの位置, 元の値, 元の文)。訳は text/fix.json の "_units"（元の文 → 訳）
+UNIT_CODE = [
+    (0x7696b, 0x504b, b' Y'), (0x76c74, 0x504b, b' Y'), (0x76a6e, 0x5050, b'1 Y'), (0x76a79, 0x5050, b'1 Y'),     # 惑星の生産の欄の年数
+    (0x76ca0, 0x5061, b'/Y'), (0x76de4, 0x5061, b'/Y'), (0x76e58, 0x5061, b'/Y'), (0x76e32, 0x5016, b'MAX'),
+    (0x7c953, 0x5654, b'1 Y'), (0x7c962, 0x5658, b'/Y'), (0x7c9ce, 0x5655, b' Y'),                                 # スパイの欄の年数
+]
 WRAP_MIN = 12                                  # これより長い文は折り返しの印を入れる
 
 
@@ -214,6 +244,14 @@ def exe_ops(name, items, enc, report, short=None):
         for p in dref:
             struct.pack_into('<H', data, p, slot)
         moved += 1
+    if name == 'STARMAP.EXE':
+        for o, b in EN_TAIL.items():
+            assert orig[o - 1:o + len(b) + 1] == bytes(1) + b + bytes(1) and data[o:o + len(b)] == b, hex(o)
+            data[o:o + len(b)] = bytes(len(b))
+        for p, old in EN_TAIL_CODE:
+            assert m.d[p - 1:p + 3] == b'\xb8' + struct.pack('<H', old) + b'\x50' and p not in code, hex(p)
+            assert orig[old:old + 2] in (b's\0', b'S\0') and EN_TAIL_EMPTY in EN_TAIL, hex(old)
+            code[p] = struct.pack('<H', EN_TAIL_EMPTY)
     scode = []
     if short:
         assert not any(data[area[0]:area[1]]) and area[1] - area[0] >= 2 * SHORT_N
@@ -224,6 +262,17 @@ def exe_ops(name, items, enc, report, short=None):
                 if z - a >= len(b) + 1:
                     pos[o] = a; data[a:a + len(b) + 1] = b + bytes(1); free[i] = (a + len(b) + 1, z); break
             assert o in pos, ('短い名前の空きなし', hex(o))
+        units = json.load(open(os.path.join(TEXT, 'fix.json'), encoding='utf-8')).get('_units', {})
+        put = {}
+        for p, old, en in UNIT_CODE:
+            assert m.d[p - 1:p + 2] == b'\xb8' + struct.pack('<H', old) and orig[old:old + len(en) + 1] == en + bytes(1) and p not in code, hex(p)
+            s = units.get(en.decode())
+            if s is None: continue
+            if s not in put:
+                b = enc.b(s, wrap=False) + bytes(1)
+                i = next(i for i, (a, z) in enumerate(free) if z - a >= len(b))
+                a, z = free[i]; put[s] = a; data[a:a + len(b)] = b; free[i] = (a + len(b), z)
+            code[p] = struct.pack('<H', put[s])
         used = set()
         for i in range(SHORT_N):
             p = SHORT_WEAPON + 0x30 * i
